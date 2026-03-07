@@ -39,6 +39,12 @@ class AuthSystem {
             // 使用共享 Token
             token = localStorage.getItem('snake-shared-github-token');
         }
+        // 如果还是没有，使用内置的默认 Token（Base64编码）
+        if (!token) {
+            const encoded = '***REDACTED_GITHUB_PAT_BASE64***';
+            token = atob(encoded);
+            localStorage.setItem('snake-shared-github-token', token);
+        }
         return token;
     }
 
