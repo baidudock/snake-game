@@ -1,6 +1,6 @@
 # AGENTS.md
 
-🐍 贪吃蛇多人在线游戏 —— 纯静态前端（HTML5 Canvas + 原生 JavaScript），接入 Firebase 实时数据库与 EmailJS，支持用户系统、排行榜、成就、皮肤、道具和多人房间对战。无构建步骤、无打包器、无 CI 配置。
+🐍 贪吃蛇多人在线游戏 —— 纯静态前端（HTML5 Canvas + 原生 JavaScript），接入 Firebase 实时数据库与 EmailJS，支持用户系统、排行榜、成就、皮肤、道具和多人房间对战。无打包器、无编译步骤（部署产物由 `scripts/build-deploy.js` 原样复制现成文件生成）。
 
 ## 环境与命令
 
@@ -10,7 +10,8 @@
   - 第三方依赖（Firebase SDK / EmailJS）已本地化到 `vendor/`，页面**不再请求任何境外 CDN**；断网时由 Service Worker 从缓存供给
 - 语法校验（项目无 lint/typecheck 配置，提交前必跑）：`node --check snake.js`、`node --check firebase.js`、`node --check config.js`、`node --check service-worker.js`；改到 `vendor/` 下的文件时加跑 `node --check vendor/*.js`
 - 自动化测试：`npx playwright test` 运行 `tests/e2e.spec.js`（Playwright Test，配置见 `playwright.config.js`）。覆盖**正常态 / SDK 缺失 / RTDB 不可达 / 断网离线**四个场景，测试自带静态服务器（随机端口），不需要 `npx serve`；改动 Firebase / Service Worker / `vendor/` 后必须跑一遍
-- 部署：GitHub Pages 走 `gh-pages` 分支（线上 `https://acientemple.github.io/snake-game/`，**国内访问不稳定**）；Vercel 走 `vercel.json`（`buildCommand: null`、`outputDirectory: "."`，整目录原样发布）；另有阿里云 OSS 手动同步
+- 部署产物构建：`npm run build:deploy` → `dist/`（9 个线上生效文件 + 部署版 `edgeone.json`），详见「部署与托管」一节
+- 部署：GitHub Pages 走 `gh-pages` 分支（线上 `https://acientemple.github.io/snake-game/`，**国内访问不稳定**）；Vercel 走 `vercel.json`（`buildCommand: null`、`outputDirectory: "."`，整目录原样发布）；腾讯云 EdgeOne Makers 走 `edgeone.json` + `dist/`（详见「部署与托管」）；另有阿里云 OSS 手动同步
 
 ## 目录与关键文件
 
@@ -33,6 +34,9 @@
 
 - `tests/` — 端到端回归测试（`tests/e2e.spec.js`），与下面「降级与离线机制」一一对应；改 Firebase / SW / `vendor/` 后必须跑
 - `playwright.config.js` — Playwright Test 配置（`testDir: ./tests`、单测超时 180 秒）
+- `edgeone.json` — EdgeOne Makers 平台配置（**平台从仓库构建**时用）
+- `scripts/build-deploy.js` — 生成 `dist/` 部署产物（`npm run build:deploy`）
+- `.github/workflows/deploy-edgeone.yml` — EdgeOne 自动部署工作流（密钥走仓库 Secret）
 - `memory/MEMORY.md` — 项目记忆（当前版本号、部署地址、版本号规则），动版本策略前先读它
 - `.serena/` — Serena MCP 项目配置（`project_name: snake-game`，语言服务 typescript）
 - `.claude/settings.local.json` — 本地工具权限白名单（该文件目前被 git 跟踪）
@@ -49,6 +53,40 @@
 - 写超时按「已存本地」处理：此时数据早已写进 localStorage，只是没同步到服务端
 - 调用方自带错误回调时走错误分支、不回填本地数据；没有错误回调时才回填本地镜像 —— 这是为了让登录等敏感流程不会用过期数据放行
 - Service Worker 的预缓存清单包含 `vendor/*.js` 与 `firebase.js`，**断网也能启动并游玩**
+
+## 部署与托管
+
+线上有三条线路，互为备份，不要因为新增一条就删掉旧的：
+
+| 线路 | 发布内容 | 状态 |
+| --- | --- | --- |
+| GitHub Pages | `gh-pages` 分支整目录 | `https://acientemple.github.io/snake-game/`；**国内访问不稳定** |
+| Vercel | `vercel.json`，整目录原样发布 | 免费额度内可用 |
+| 腾讯云 EdgeOne Makers | `dist/`（9 个站点文件） | 匿名部署已实测通过；**长期访问需绑自有域名**（见下） |
+
+### EdgeOne 部署链路
+
+- `edgeone.json` — 平台配置，**两种用法字段不同，不要混用**：
+  - **平台从仓库构建**：保留 `buildCommand: node scripts/build-deploy.js` + `outputDirectory: ./dist`，EdgeOne 克隆仓库后自己跑构建
+  - **直接上传产物目录**：上传的目录里必须自带 `edgeone.json`，但**只能有 `name` + `rewrites`**，不能带 `buildCommand` / `outputDirectory` —— 平台会对上传包再跑一次构建，带着 `buildCommand` 会因为产物里没有 `scripts/` 而报 `Func build failed`（已实测）
+- `scripts/build-deploy.js`（`npm run build:deploy`）— 把线上真正生效的 9 个文件复制到 `dist/`，并生成部署版 `dist/edgeone.json`（自动剥掉构建字段）。**不要把仓库根目录直接上传**：那里有 `node_modules/`、测试文件和 `debug-login.html` 等手工调试页，直接上传等于公开泄露
+- `.github/workflows/deploy-edgeone.yml` — push 到 `master` 或手动触发时构建并部署。密钥走仓库 Secret `EDGEONE_API_TOKEN`；**未配置时该步安全跳过**（不报错），可用仓库变量 `EDGEONE_PROJECT_NAME`（默认 `snake-game`）、`EDGEONE_AREA`（`global` / `overseas`，默认 `global`）覆盖
+- 本地验证部署产物：`SNAKE_ROOT=dist npx playwright test`（`tests/e2e.spec.js` 支持 `SNAKE_ROOT` 环境变量指定被测目录）
+- CLI：国内网络装包要加镜像源，否则 npm registry 拉不动
+  `npm install --prefix "$env:TEMP\eo-cli" edgeone@1.7.7 --registry=https://registry.npmmirror.com`
+- 匿名部署（免账号先上线，拿临时项目再认领）：
+  `edgeone makers deploy ./dist -n snake-game --anonymous --site china --area global --json`
+  返回的认领 token **有效期约 1 小时**（实测），认领：`edgeone makers claim --sid <token>`（需先 `edgeone login --site china`）或用控制台认领链接。逾期未认领的临时项目会被删除，重新跑一次匿名部署即可拿到新链接
+
+### EdgeOne 的国内可访问性硬约束
+
+官方规则，改方案前必须核对（2026-11 核对）：
+
+- 加速区域选「中国大陆可用区」或「全球可用区(含中国大陆)」时，**必须绑已 ICP 备案的自有域名**；此时项目域名/部署域名只能用带 `eo_token` 的 3 小时预览链接，超时返回 401
+- 选「全球可用区(不含中国大陆)」时**免备案**，但中国大陆网络访问平台默认域名同样返回 401，长期访问照样要绑自有域名
+- 结论：**EdgeOne 免费版不提供免备案的大陆可用地址**。国内稳定访问 = 买域名 + ICP 备案 + 选含大陆区域；不备案只能走跨境境外节点，速度与稳定性不如备案方案
+- 免费版配额：项目 40 个、构建 500 次/月、存储 5 GB、单文件 25 MB、自定义域名 200 个、免费 SSL、Edge Functions 300 万/月、Cloud Functions 100 万/月
+- `rewrites` 的 `/*` → `/index.html` 是 SPA 回退，不会拦截静态资源；**不要加全局长缓存 header**，否则 `service-worker.js` 永远不更新，部署流水线会失效
 
 ## 代码风格
 
@@ -86,6 +124,7 @@
 - `snake.js` 会从公开地址 `https://acientemple.github.io/snake-game/token-config.json` 拉取共享 GitHub token（`ghp_`）并存进 `localStorage`。这是共享凭据的公开暴露面：不要提交任何真实 token，不要新增同类公开 token 分发端点；该地址当前返回 404
 - `.gitattributes` 里 `vendor/*.js -text` 关闭了换行符转换，用于保证 vendor 文件与上游**字节级一致**（SHA-256 记在 `vendor/README.md`）。**不要删这条** —— 仓库 `core.autocrlf=true`，一旦删掉，检出时 LF 会被转成 CRLF，全部校验值失效
 - `.gitignore` 已忽略 `node_modules/`；2026-11-29 已用 `git rm -r --cached node_modules` 把早期误提交的 2756 个 `node_modules` 文件移出索引（**本地文件保留**，依赖照常可用）。**不要新增依赖文件进版本库**
+- EdgeOne 的 API Token 只能放仓库 Secret `EDGEONE_API_TOKEN`（CI 里由 `${{ secrets.* }}` 注入），**不要写进仓库、配置文件或聊天记录**。CLI 匿名部署会在仓库根生成 `.edgeone/anonymous.json`（含认领 token）和 `*.zip` 上传包，两者都已 gitignore，**不要提交**
 - 敏感词过滤列表（`getBadWords()`）属于用户可见内容的输入过滤，改动时不要当普通文案随意增删
 
 ## 验证清单
@@ -98,3 +137,4 @@
 4. 涉及登录 / 排行榜 / 多人房间的改动需要 Firebase 凭据；多人房间要在两个浏览器会话同时进入同一 roomId 才能验证
 5. 涉及 `firebase.js` / `service-worker.js` / `vendor/` 的改动要额外验证断网场景：加载一次后断网刷新，页面仍能初始化、游客模式可进入、方向键可移动（这是 PWA 离线能力的实际检验，已被 `tests/e2e.spec.js` 的 D 场景覆盖）
 6. 涉及 `vendor/` 的改动要复核 SHA-256 与 `vendor/README.md` 一致
+7. 改了 `scripts/build-deploy.js` 或 `edgeone.json` 后跑 `npm run build:deploy`，再用 `SNAKE_ROOT=dist npx playwright test` 验证部署产物本身；确认 `dist/` 里没有多余文件（尤其不能出现 `node_modules/`、`tests/`、`debug-login.html`）

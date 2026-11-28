@@ -6,3 +6,8 @@ node_modules/
 test-results/
 playwright-report/
 blob-report/
+# 部署产物（npm run build:deploy 生成）
+dist/
+# EdgeOne CLI 本地状态与上传包（.edgeone/anonymous.json 里含认领 token，不要提交）
+.edgeone/
+*.zip

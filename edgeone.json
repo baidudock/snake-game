@@ -1,0 +1,13 @@
+{
+    "name": "snake-game",
+    "installCommand": "echo 'static site: no dependencies to install'",
+    "buildCommand": "node scripts/build-deploy.js",
+    "outputDirectory": "./dist",
+    "nodeVersion": "22.11.0",
+    "rewrites": [
+        {
+            "source": "/*",
+            "destination": "/index.html"
+        }
+    ]
+}

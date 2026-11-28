@@ -20,7 +20,9 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = path.resolve(__dirname, '..');
+// SNAKE_ROOT 可指向其它目录，用于验证部署产物：
+//   SNAKE_ROOT=dist npx playwright test
+const ROOT = path.resolve(process.env.SNAKE_ROOT || path.join(__dirname, '..'));
 
 const MIME = {
     '.html': 'text/html; charset=utf-8',

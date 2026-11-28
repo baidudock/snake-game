@@ -1,0 +1,49 @@
+name: 部署到 EdgeOne Makers
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 构建部署产物
+        run: npm run build:deploy
+
+      - name: 安装 EdgeOne CLI
+        run: npm install -g edgeone@1.7.7
+
+      # 未配置 EDGEONE_API_TOKEN 时整步跳过，保证仓库公开且没密钥的 fork 也能正常跑 CI
+      - name: 部署到 EdgeOne Makers
+        if: ${{ secrets.EDGEONE_API_TOKEN != '' }}
+        env:
+          EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
+          EDGEONE_PROJECT_NAME: ${{ vars.EDGEONE_PROJECT_NAME || 'snake-game' }}
+          EDGEONE_AREA: ${{ vars.EDGEONE_AREA || 'global' }}
+        run: |
+          edgeone makers deploy ./dist \
+            --name "$EDGEONE_PROJECT_NAME" \
+            --token "$EDGEONE_API_TOKEN" \
+            --area "$EDGEONE_AREA" \
+            --json
+
+      - name: 跳过部署（未配置密钥）
+        if: ${{ secrets.EDGEONE_API_TOKEN == '' }}
+        run: echo "未配置 EDGEONE_API_TOKEN，跳过 EdgeOne 部署。"
