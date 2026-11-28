@@ -8,5 +8,6 @@
 
 ## 项目信息
 - 当前版本: 1.3.4
-- 部署地址: https://acientemple.github.io/snake-game/
+- 部署地址: https://acientemple.github.io/snake-game/（GitHub Pages，备用线路）
+- 备选线路: 腾讯云 EdgeOne Makers（`npm run build:deploy` → `dist/`，CI 见 `.github/workflows/deploy-edgeone.yml`）。**长期访问必须绑自有域名**：含大陆加速区域需 ICP 备案，免备案方案只能走境外节点，详见 AGENTS.md「部署与托管」
 - 主要功能: 贪吃蛇游戏，含登录、排行榜、成就、皮肤、敏感词过滤等
