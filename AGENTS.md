@@ -9,7 +9,7 @@
   - `service-worker.js` 的缓存清单与 `manifest.json` 的 `start_url` / `scope` **均使用相对路径**，基准分别是 SW 脚本自身 URL 与 manifest URL。因此部署在任意子路径（GitHub Pages 的 `/snake-game/`）或根路径下都能正确解析，换托管平台无需改代码
   - 第三方依赖（Firebase SDK / EmailJS）已本地化到 `vendor/`，页面**不再请求任何境外 CDN**；断网时由 Service Worker 从缓存供给
 - 语法校验（项目无 lint/typecheck 配置，提交前必跑）：`node --check snake.js`、`node --check firebase.js`、`node --check config.js`、`node --check service-worker.js`；改到 `vendor/` 下的文件时加跑 `node --check vendor/*.js`
-- 自动化测试：仓库内没有既有测试套件。`playwright` 已安装且 chromium 可用，需要时新建 `*.spec.js` 并用 `npx playwright test` 运行
+- 自动化测试：`npx playwright test` 运行 `tests/e2e.spec.js`（Playwright Test，配置见 `playwright.config.js`）。覆盖**正常态 / SDK 缺失 / RTDB 不可达 / 断网离线**四个场景，测试自带静态服务器（随机端口），不需要 `npx serve`；改动 Firebase / Service Worker / `vendor/` 后必须跑一遍
 - 部署：GitHub Pages 走 `gh-pages` 分支（线上 `https://acientemple.github.io/snake-game/`，**国内访问不稳定**）；Vercel 走 `vercel.json`（`buildCommand: null`、`outputDirectory: "."`，整目录原样发布）；另有阿里云 OSS 手动同步
 
 ## 目录与关键文件
@@ -31,6 +31,8 @@
 
 辅助目录：
 
+- `tests/` — 端到端回归测试（`tests/e2e.spec.js`），与下面「降级与离线机制」一一对应；改 Firebase / SW / `vendor/` 后必须跑
+- `playwright.config.js` — Playwright Test 配置（`testDir: ./tests`、单测超时 180 秒）
 - `memory/MEMORY.md` — 项目记忆（当前版本号、部署地址、版本号规则），动版本策略前先读它
 - `.serena/` — Serena MCP 项目配置（`project_name: snake-game`，语言服务 typescript）
 - `.claude/settings.local.json` — 本地工具权限白名单（该文件目前被 git 跟踪）
@@ -91,7 +93,8 @@
 改动后至少确认：
 
 1. `node --check` 四个 JS 文件全部通过
-2. `npx serve -l 3000` 打开首页，控制台无报错，方向键 / WASD 可移动、空格暂停、F 全屏正常
-3. 涉及登录 / 排行榜 / 多人房间的改动需要 Firebase 凭据；多人房间要在两个浏览器会话同时进入同一 roomId 才能验证
-4. 涉及 `firebase.js` / `service-worker.js` / `vendor/` 的改动要额外验证断网场景：加载一次后断网刷新，页面仍能初始化、游客模式可进入、方向键可移动（这是 PWA 离线能力的实际检验）
-5. 涉及 `vendor/` 的改动要复核 SHA-256 与 `vendor/README.md` 一致
+2. `npx playwright test` 全部通过（正常态 / SDK 缺失 / RTDB 不可达 / 断网离线）
+3. `npx serve -l 3000` 打开首页，控制台无报错，方向键 / WASD 可移动、空格暂停、F 全屏正常
+4. 涉及登录 / 排行榜 / 多人房间的改动需要 Firebase 凭据；多人房间要在两个浏览器会话同时进入同一 roomId 才能验证
+5. 涉及 `firebase.js` / `service-worker.js` / `vendor/` 的改动要额外验证断网场景：加载一次后断网刷新，页面仍能初始化、游客模式可进入、方向键可移动（这是 PWA 离线能力的实际检验，已被 `tests/e2e.spec.js` 的 D 场景覆盖）
+6. 涉及 `vendor/` 的改动要复核 SHA-256 与 `vendor/README.md` 一致
