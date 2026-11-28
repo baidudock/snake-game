@@ -9,9 +9,9 @@
     <title>贪吃蛇游戏</title>
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="styles.css">
-    <!-- Firebase SDK -->
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <!-- Firebase SDK（已本地化到 vendor/，不依赖境外 CDN；版本与校验值见 vendor/README.md） -->
+    <script src="vendor/firebase-app-compat.js"></script>
+    <script src="vendor/firebase-database-compat.js"></script>
 </head>
 <body>
     <!-- 成就提示 -->
@@ -540,7 +540,7 @@
         </div>
     </div>
 
-    <script src="https://unpkg.com/@emailjs/browser@3/dist/email.min.js"></script>
+    <script src="vendor/email.min.js"></script>
     <script src="firebase.js"></script>
     <script src="snake.js?v=1.3.3"></script>
     <script>
