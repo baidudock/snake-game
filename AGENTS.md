@@ -85,7 +85,7 @@
 - 项目没有 `.env`；`firebase.js` 里的 `projectId` / `databaseURL` 是 Firebase Web SDK 的客户端公开配置，真正的防护在数据库安全规则 —— 但仓库里**没有**规则文件（`firebase.json` / `database.rules.json` 均不存在），规则只在 Firebase 控制台维护，改数据模型时务必同步核对线上规则
 - `snake.js` 会从公开地址 `https://acientemple.github.io/snake-game/token-config.json` 拉取共享 GitHub token（`ghp_`）并存进 `localStorage`。这是共享凭据的公开暴露面：不要提交任何真实 token，不要新增同类公开 token 分发端点；该地址当前返回 404
 - `.gitattributes` 里 `vendor/*.js -text` 关闭了换行符转换，用于保证 vendor 文件与上游**字节级一致**（SHA-256 记在 `vendor/README.md`）。**不要删这条** —— 仓库 `core.autocrlf=true`，一旦删掉，检出时 LF 会被转成 CRLF，全部校验值失效
-- `.gitignore` 已忽略 `node_modules/`，但仓库仍跟踪着 2756 个 `node_modules` 文件（早期误提交）。不要新增依赖文件进版本库；如需清理用 `git rm -r --cached node_modules`
+- `.gitignore` 已忽略 `node_modules/`；2026-11-29 已用 `git rm -r --cached node_modules` 把早期误提交的 2756 个 `node_modules` 文件移出索引（**本地文件保留**，依赖照常可用）。**不要新增依赖文件进版本库**
 - 敏感词过滤列表（`getBadWords()`）属于用户可见内容的输入过滤，改动时不要当普通文案随意增删
 
 ## 验证清单
