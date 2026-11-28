@@ -4,14 +4,258 @@ const firebaseConfig = {
     databaseURL: "https://snake-game-6e39e-default-rtdb.asia-southeast1.firebasedatabase.app/"
 };
 
+// ============================================
+// Firebase SDK 可用性检测与降级保护
+// ============================================
+// SDK 已本地化到 vendor/ 目录（见 vendor/README.md），正常情况必定加载成功。
+// 但若脚本缺失，下面的 initializeApp 会直接抛 ReferenceError，
+// 整个 firebase.js 中断 → snake.js 连锁失败 → 整页白屏。
+// 因此这里先做存在性检测，缺失时安装一个空实现桩（stub），
+// 让上层逻辑回落到 localStorage 本地数据，而不是崩溃。
+//
+// 另外，网络不可达时 Firebase 的 once('value') 会无限重试、永远不回调
+// （SDK 只负责重连，不会给 once 报错），会把「初始化」和「开始游戏」卡死。
+// 统一给读写加超时保护后，超时即视为「远端不可用」，
+// 改用 localStorage 中的本地数据继续运行。
+
+// 远端读写超时时间（毫秒）
+const FIREBASE_TIMEOUT = 6000;
+
+// 远端一旦确认不可达，后续读写直接用本地数据，不再每次都干等超时
+let firebaseRemoteUnreachable = false;
+
+// Firebase 路径 → localStorage 键 的本地镜像映射
+// 远端不可用时用本地数据兜底，避免把 localStorage 里的数据覆盖成空
+const LOCAL_MIRROR_KEYS = {
+    'users': 'snake-users',
+    'records': 'snake-records',
+    'topRecords': 'snake-top-records',
+    'badwords': 'snake-badwords'
+};
+
+// 读取 localStorage 中的本地镜像数据
+function readLocalMirror(key, fallback) {
+    try {
+        const raw = localStorage.getItem(key);
+        if (raw === null || raw === undefined) return fallback;
+        return JSON.parse(raw);
+    } catch (e) {
+        return fallback;
+    }
+}
+
+// 按 Firebase 路径取本地镜像数据
+function getLocalMirrorValue(path) {
+    // achievements/<用户名>
+    if (path.startsWith('achievements/')) {
+        const username = path.slice('achievements/'.length);
+        return readLocalMirror('snake-achievements-' + username, null);
+    }
+    // 根路径：拼出整棵树
+    if (path === '' || path === '/') {
+        return {
+            users: readLocalMirror('snake-users', {}),
+            records: readLocalMirror('snake-records', []),
+            topRecords: readLocalMirror('snake-top-records', [])
+        };
+    }
+    const mirrorKey = LOCAL_MIRROR_KEYS[path];
+    if (!mirrorKey) return null;
+    return readLocalMirror(mirrorKey, null);
+}
+
+// 构造与 Firebase DataSnapshot 兼容的本地快照
+function createLocalSnapshot(value) {
+    return {
+        val: () => value,
+        exists: () => value !== null && value !== undefined,
+        forEach: (callback) => {
+            if (Array.isArray(value)) {
+                value.forEach(item => callback({ val: () => item }));
+            } else if (value && typeof value === 'object') {
+                Object.keys(value).forEach(key => callback({ val: () => value[key] }));
+            }
+        }
+    };
+}
+
+// 远端不可用时的统一处理：
+// 调用方自带错误处理 → 走错误分支（由调用方决定如何收尾）；
+// 只等 Promise 或没有错误处理 → 用本地镜像数据继续，保证流程不中断
+function deliverFallback(onSuccess, onError, path, error) {
+    if (onError) {
+        onError(error);
+        return createLocalSnapshot(null);
+    }
+    const snapshot = createLocalSnapshot(getLocalMirrorValue(path));
+    if (onSuccess) onSuccess(snapshot);
+    return snapshot;
+}
+
+// Firebase SDK 缺失时的空实现桩：读取返回本地镜像数据，写入静默成功
+function createFirebaseStub() {
+    const createStubRef = (path = '') => {
+        const ref = {
+            key: 'local-' + Math.random().toString(36).slice(2, 10),
+            once: (eventType, onSuccess, onError) => {
+                const snapshot = deliverFallback(
+                    onSuccess, onError, path, new Error('Firebase 不可用'));
+                return Promise.resolve(snapshot);
+            },
+            set: () => Promise.resolve(),
+            update: () => Promise.resolve(),
+            remove: () => Promise.resolve(),
+            push: () => createStubRef(path),
+            on: (eventType, onSuccess, onError) => {
+                if (onError) {
+                    onError(new Error('Firebase 不可用'));
+                } else if (onSuccess) {
+                    onSuccess(createLocalSnapshot(getLocalMirrorValue(path)));
+                }
+                return () => {};
+            },
+            off: () => {},
+            orderByChild: () => createStubRef(path),
+            equalTo: () => createStubRef(path)
+        };
+        return ref;
+    };
+
+    return {
+        initializeApp: () => ({ name: 'local-stub' }),
+        database: () => ({ ref: (path = '') => createStubRef(path) })
+    };
+}
+
+// 给 Firebase 引用加读写超时保护
+function createTimeoutProxy(target, path = '') {
+    if (!target || typeof target.once !== 'function') return target;
+
+    return new Proxy(target, {
+        get(obj, prop) {
+            // 读取：超时时按「远端不可用」处理，绝不让 await 永久挂起
+            if (prop === 'once') {
+                return (eventType, onSuccess, onError) => {
+                    // 远端已确认不可达：直接用本地数据，不再干等超时
+                    if (firebaseRemoteUnreachable) {
+                        return Promise.resolve(deliverFallback(
+                            onSuccess, onError, path, new Error('Firebase 远端不可达')));
+                    }
+                    let settled = false;
+                    let resolveOuter;
+                    const outer = new Promise((resolve) => {
+                        resolveOuter = resolve;
+                    });
+
+                    const timer = setTimeout(() => {
+                        if (settled) return;
+                        settled = true;
+                        console.warn('Firebase 读取超时（' + FIREBASE_TIMEOUT + 'ms），改用本地数据');
+                        firebaseRemoteUnreachable = true;
+                        resolveOuter(deliverFallback(
+                            onSuccess, onError, path, new Error('Firebase 读取超时')));
+                    }, FIREBASE_TIMEOUT);
+
+                    const inner = obj.once(eventType,
+                        (snapshot) => {
+                            if (settled) return;
+                            settled = true;
+                            clearTimeout(timer);
+                            if (onSuccess) onSuccess(snapshot);
+                            resolveOuter(snapshot);
+                        },
+                        (error) => {
+                            if (settled) return;
+                            settled = true;
+                            clearTimeout(timer);
+                            resolveOuter(deliverFallback(onSuccess, onError, path, error));
+                        });
+
+                    // Firebase 内部的 Promise 失败时不要产生未捕获的 rejection
+                    if (inner && typeof inner.catch === 'function') inner.catch(() => {});
+
+                    return outer;
+                };
+            }
+
+            // 写入：离线时 Firebase 会把写入排队、一直等服务端确认而不 settle，
+            // 这里加一层超时，避免 await 永久挂起（数据此时已存在 localStorage）
+            if (prop === 'set' || prop === 'update' || prop === 'remove') {
+                return (...args) => {
+                    // 远端已确认不可达：数据此时已存在 localStorage，直接返回
+                    if (firebaseRemoteUnreachable) return Promise.resolve();
+                    const result = obj[prop](...args);
+                    if (!result || typeof result.then !== 'function') return result;
+                    return Promise.race([
+                        result,
+                        new Promise((resolve) => setTimeout(() => {
+                            console.warn('Firebase 写入超时（' + FIREBASE_TIMEOUT + 'ms），数据已保存在本地');
+                            resolve();
+                        }, FIREBASE_TIMEOUT))
+                    ]);
+                };
+            }
+
+            const value = obj[prop];
+            if (typeof value === 'function') {
+                return (...args) => {
+                    const result = value.apply(obj, args);
+                    // orderByChild() / push() 等会返回新的引用或查询对象，继续套上超时保护
+                    if (result && typeof result === 'object' && typeof result.once === 'function') {
+                        return createTimeoutProxy(result, path);
+                    }
+                    return result;
+                };
+            }
+            return value;
+        }
+    });
+}
+
+// 包装 database，让 ref() 返回的引用都带上超时保护
+function wrapDatabase(db) {
+    return new Proxy(db, {
+        get(obj, prop) {
+            if (prop === 'ref') {
+                return (path = '') => createTimeoutProxy(obj.ref(path), path);
+            }
+            const value = obj[prop];
+            if (typeof value === 'function') return value.bind(obj);
+            return value;
+        }
+    });
+}
+
+// SDK 是否可用
+const firebaseSdkAvailable = (typeof firebase !== 'undefined' && typeof firebase.database === 'function');
+
+if (!firebaseSdkAvailable) {
+    console.warn('Firebase SDK 不可用，已启用本地降级模式（数据仅保存在浏览器本地）');
+    firebaseRemoteUnreachable = true;
+    window.firebase = createFirebaseStub();
+} else {
+    // 统一给所有 database 引用加读写超时保护
+    const originalDatabaseFn = firebase.database.bind(firebase);
+    const wrappedDatabaseFn = (...args) => wrapDatabase(originalDatabaseFn(...args));
+    try {
+        Object.defineProperty(firebase, 'database', {
+            value: wrappedDatabaseFn,
+            writable: true,
+            configurable: true
+        });
+    } catch (e) {
+        console.warn('无法包装 firebase.database，超时保护未启用:', e.message);
+    }
+}
+
 // 初始化 Firebase
 firebase.initializeApp(firebaseConfig);
 
 // 获取数据库引用
 const database = firebase.database();
 
-// 是否启用 Firebase（设为 true 则优先使用 Firebase）
-window.useFirebase = true;
+// 是否启用 Firebase（SDK 缺失时为 false，数据只保存在浏览器本地）
+window.useFirebase = firebaseSdkAvailable;
 
 // 数据操作函数
 const FirebaseDB = {

@@ -1,0 +1,5 @@
+# vendor/ 下是第三方依赖的上游原始副本，必须与上游保持字节级一致
+# （SHA-256 校验值见 vendor/README.md）。
+# 这里关闭换行符转换，否则 core.autocrlf=true 会在检出时把 LF 转成 CRLF，
+# 导致校验值失效、也无法与上游做逐字节比对。
+vendor/*.js -text
