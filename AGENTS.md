@@ -6,10 +6,10 @@
 
 - 安装依赖：`npm install`（唯一依赖 `playwright`，仅用于浏览器自动化；项目本身不需要构建）
 - 本地预览：`npx serve -l 3000` → http://localhost:3000
-  - 线上路径是 `/snake-game/`，`service-worker.js` 的缓存清单按该前缀写死；本地在根路径下 SW 缓存不会命中，属正常现象
+  - `service-worker.js` 的缓存清单与 `manifest.json` 的 `start_url` / `scope` **均使用相对路径**，基准分别是 SW 脚本自身 URL 与 manifest URL。因此部署在任意子路径（GitHub Pages 的 `/snake-game/`）或根路径下都能正确解析，换托管平台无需改代码
 - 语法校验（项目无 lint/typecheck 配置，提交前必跑）：`node --check snake.js`、`node --check firebase.js`、`node --check config.js`、`node --check service-worker.js`
 - 自动化测试：仓库内没有既有测试套件。`playwright` 已安装且 chromium 可用，需要时新建 `*.spec.js` 并用 `npx playwright test` 运行
-- 部署：GitHub Pages 走 `gh-pages` 分支；Vercel 走 `vercel.json`（`buildCommand: null`、`outputDirectory: "."`，整目录原样发布）；另有阿里云 OSS 手动同步
+- 部署：GitHub Pages 走 `gh-pages` 分支（线上 `https://acientemple.github.io/snake-game/`，**国内访问不稳定**）；Vercel 走 `vercel.json`（`buildCommand: null`、`outputDirectory: "."`，整目录原样发布）；另有阿里云 OSS 手动同步
 
 ## 目录与关键文件
 
