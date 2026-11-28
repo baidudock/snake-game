@@ -3,7 +3,7 @@
 // 因此部署在任意子路径（如 /snake-game/）或根目录下都能正确解析
 // vendor/ 下的第三方依赖与 firebase.js 一并预缓存，
 // 保证断网时页面仍能正常启动（缺 firebase.js 会导致游戏代码不初始化）
-const CACHE_NAME = 'snake-game-v2';
+const CACHE_NAME = 'snake-game-v3';
 const urlsToCache = [
     './',
     './index.html',

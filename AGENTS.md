@@ -16,7 +16,7 @@
 
 线上真正生效的文件（改这些才影响玩家）：
 
-- `index.html` — 唯一入口页面（559 行），加载 `vendor/` 下的 Firebase SDK / EmailJS + `firebase.js` + `snake.js?v=1.3.3`
+- `index.html` — 唯一入口页面（559 行），加载 `vendor/` 下的 Firebase SDK / EmailJS + `firebase.js` + `snake.js?v=1.3.4`
 - `snake.js` — 全部游戏逻辑（5784 行），三个类：`AuthSystem`、`SnakeGame`、`MultiplayerManager`；经典脚本作用域，靠 `window.*` 暴露全局对象
 - `firebase.js` — `firebaseConfig` + `FirebaseDB`（用户/成绩）+ `RoomManager`（房间与 `gameStates/` 实时对局）；**顶部有 SDK 可用性检测与本地降级逻辑**，动这块前先读下面「降级与离线机制」
 - `vendor/` — **本地化的第三方运行时依赖**（Firebase SDK 9.22.0、EmailJS browser 3.12.1）。版本、SHA-256、上游来源与更新流程见 `vendor/README.md`；**只增不改**
@@ -58,16 +58,16 @@
 
 ## 版本号约定
 
-当前版本 `1.3.3`。版本号出现在 4 处，改版本必须同步更新，漏改一处会导致线上缓存不失效或版本显示错乱：
+当前版本 `1.3.4`。版本号出现在 4 处，改版本必须同步更新，漏改一处会导致线上缓存不失效或版本显示错乱：
 
-1. `snake.js` 顶部注释 `// 版本: 1.3.3 (2026-03-19)` 及其下方更新日志
+1. `snake.js` 顶部注释 `// 版本: 1.3.4 (2026-11-29)` 及其下方更新日志
 2. `snake.js` 内的 `console.log('游戏版本: …')`
-3. `index.html` 的 `snake.js?v=1.3.3` 缓存破坏参数
+3. `index.html` 的 `snake.js?v=1.3.4` 缓存破坏参数
 4. `memory/MEMORY.md` 的「当前版本」
 
-另有一处独立于版本号的缓存号：`service-worker.js` 的 `CACHE_NAME`（当前 `snake-game-v2`）。**预缓存清单增删文件后必须同步升 `CACHE_NAME`**，否则老用户继续吃旧缓存（`activate` 事件只删除与当前 `CACHE_NAME` 不同的缓存）。
+另有一处独立于版本号的缓存号：`service-worker.js` 的 `CACHE_NAME`（当前 `snake-game-v3`）。**预缓存清单增删文件、`index.html` 变更、或 `firebase.js` 内容变更后必须同步升 `CACHE_NAME`** —— `index.html` 与 `firebase.js` 都会命中 SW 缓存且没有 `?v=` 参数，不升缓存号老用户会一直用旧副本（`activate` 事件只删除与当前 `CACHE_NAME` 不同的缓存）。
 
-注：仓库里已有 `v1.4.0` / `v1.5.0` 标签，但代码内版本号仍是 `1.3.3`，两者已不一致 —— 以代码内四处为准，并在提交时说明。
+注：仓库里已有 `v1.4.0` / `v1.5.0` 标签，但代码内版本号仍是 `1.3.4`，两者已不一致 —— 以代码内四处为准，并在提交时说明。
 
 按 `memory/MEMORY.md` 的规则：**推送后不要主动升版本号**，只有重大功能更新或距上次更新已久时才提醒用户建版本。
 
