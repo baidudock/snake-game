@@ -1,10 +1,12 @@
 // Service Worker for Snake Game PWA
+// 缓存清单使用相对路径，基准为 Service Worker 脚本自身所在目录，
+// 因此部署在任意子路径（如 /snake-game/）或根目录下都能正确解析
 const CACHE_NAME = 'snake-game-v1';
 const urlsToCache = [
-    '/snake-game/',
-    '/snake-game/index.html',
-    '/snake-game/snake.js',
-    '/snake-game/styles.css'
+    './',
+    './index.html',
+    './snake.js',
+    './styles.css'
 ];
 
 // Install event
