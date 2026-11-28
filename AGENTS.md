@@ -74,7 +74,7 @@
 ## 分支与提交
 
 - `master` 是默认分支（`origin/HEAD -> origin/master`），`gh-pages` 是 GitHub Pages 发布分支
-- 两分支当前已分叉（各 3 个独有提交，`gh-pages` 侧多了 Firebase 可用性检查与初始化错误处理）。改动前先 `git fetch && git log --oneline master..gh-pages` 看清差异，合并时保留两侧修复
+- 两分支已于 2026-11-29 重新同步（内容一致）：`gh-pages` 侧独有的「Firebase 可用性检查与初始化错误处理」已回合到 `master`。改动前仍先 `git fetch && git log --oneline master..gh-pages` 确认是否分叉，合并时保留两侧修复
 - 提交信息用中文 + 语义前缀：`修复: …`、`添加 …`、`改进 …: …`（见历史记录）
 - 不要直接在 `gh-pages` 上开发
 
