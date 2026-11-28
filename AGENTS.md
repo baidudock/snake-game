@@ -70,7 +70,7 @@
   - **平台从仓库构建**：保留 `buildCommand: node scripts/build-deploy.js` + `outputDirectory: ./dist`，EdgeOne 克隆仓库后自己跑构建
   - **直接上传产物目录**：上传的目录里必须自带 `edgeone.json`，但**只能有 `name` + `rewrites`**，不能带 `buildCommand` / `outputDirectory` —— 平台会对上传包再跑一次构建，带着 `buildCommand` 会因为产物里没有 `scripts/` 而报 `Func build failed`（已实测）
 - `scripts/build-deploy.js`（`npm run build:deploy`）— 把线上真正生效的 9 个文件复制到 `dist/`，并生成部署版 `dist/edgeone.json`（自动剥掉构建字段）。**不要把仓库根目录直接上传**：那里有 `node_modules/`、测试文件和 `debug-login.html` 等手工调试页，直接上传等于公开泄露
-- `.github/workflows/deploy-edgeone.yml` — push 到 `master` 或手动触发时构建并部署。密钥走仓库 Secret `EDGEONE_API_TOKEN`；**未配置时该步安全跳过**（不报错），可用仓库变量 `EDGEONE_PROJECT_NAME`（默认 `snake-game`）、`EDGEONE_AREA`（`global` / `overseas`，默认 `global`）覆盖
+- `.github/workflows/deploy-edgeone.yml` — push 到 `master` 或手动触发时构建并部署。密钥走仓库 Secret `EDGEONE_API_TOKEN`；**未配置时该步安全跳过**（不报错），可用仓库变量 `EDGEONE_PROJECT_NAME`（默认 `snake-game`）、`EDGEONE_AREA`（`global` / `overseas`，默认 `global`）覆盖。**坑**：step 级 `if` 的可用上下文里没有 `secrets`（会报 `Unrecognized named-value: 'secrets'`），判断密钥为空要写在 `run` 脚本里
 - 本地验证部署产物：`SNAKE_ROOT=dist npx playwright test`（`tests/e2e.spec.js` 支持 `SNAKE_ROOT` 环境变量指定被测目录）
 - CLI：国内网络装包要加镜像源，否则 npm registry 拉不动
   `npm install --prefix "$env:TEMP\eo-cli" edgeone@1.7.7 --registry=https://registry.npmmirror.com`
