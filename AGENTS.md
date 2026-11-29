@@ -61,9 +61,9 @@
 
 | 线路 | 发布内容 | 状态 |
 | --- | --- | --- |
-| 腾讯云 EdgeOne Makers | `dist/`（10 个站点文件） | **正式访问地址 `https://snake-game.de5.net`**（自有域名 + 免费 HTTPS，已强制 HTTPS） |
-| GitHub Pages | `gh-pages` 分支整目录 | `https://acientemple.github.io/snake-game/`；**国内访问不稳定**，作为备份线路保留 |
-| Vercel | `vercel.json`，整目录原样发布 | 免费额度内可用 |
+| GitHub Pages | `gh-pages` 分支整目录 | `https://acientemple.github.io/snake-game/`；**国内免 VPN 首选入口**（直连实测未被 SNI 过滤，首页与全部子资源 200、约 0.9s），但海外托管，速度一般 |
+| 腾讯云 EdgeOne Makers | `dist/`（10 个站点文件） | `https://snake-game.de5.net`（自有域名 + 免费 HTTPS，已强制 HTTPS）；**加速线路**，约 91% 国内节点可用，其余因 DNSHE 后缀被 SNI 过滤（见下） |
+| Vercel | `vercel.json`，整目录原样发布 | 免费额度内可用；`vercel.app` 后缀在国内被 SNI 过滤，不作为国内入口 |
 
 ### EdgeOne 线上现状
 
@@ -121,20 +121,35 @@ await window.CFDomainListAjax.requestDomainAction(fd);  // 返回 domains_html�
 
 **坑**：DNSHE 的记录名是相对当前域名拼接的 —— `edgeonereclaim` → `edgeonereclaim.snake-game.de5.net`，`@` → `snake-game.de5.net`。
 
-### ⚠️ 部分国内运营商直连会按域名 RST（重要）
+### ⚠️ DNSHE 免费域名后缀被国际出口按 SNI 过滤（重要）
 
-本机（上海 China Mobile 出口 `39.182.6.145`）**直连** `snake-game.de5.net` 在 TLS 握手阶段被 RST（`ECONNRESET`，应用层完全无响应），走代理则 200 正常。
+**现象**：本机（上海 China Mobile 出口 `39.182.6.145`）**直连** `snake-game.de5.net` 在 TLS 握手阶段被 RST（`ECONNRESET`，应用层完全无响应），走代理则 200 正常。
 
-判别实验（Node `tls.connect` 直连同一 IP 换 SNI）：
+**判别实验**（Node `tls.connect` 直连**同一个** EdgeOne IP，只换 SNI）：
 
 | SNI | 结果 |
 | --- | --- |
-| `snake-game.de5.net` | ECONNRESET |
-| `snake-game-14u3o2wg.edgeone.dev` | TLS OK |
+| `snake-game.de5.net` | ECONNRESET（两个 IP 均复现） |
+| `snake-game.ccwu.cc` / `us.ci` / `cc.cd` / `new.tg` / `kz.ci` / `xyz.ci` | ECONNRESET（DNSHE **全部免费后缀**） |
+| `snake-game.pc.ci` / `snake-game.eu.org` | 偶发通过（同一 IP 两轮结果不一致） |
+| `snake-game.workers.dev` / `vercel.app` / `netlify.app` | ECONNRESET |
+| `snake-game.pages.dev` / `acientemple.github.io` | TLS OK |
 | `foo.net` / `foo.cn` / `example.com` | TLS OK |
-| `gastation.ccwu.cc` / `zj3.ccwu.cc`（DNSHE 其他域名） | ECONNRESET |
+| `snake-game-14u3o2wg.edgeone.dev` | TLS OK |
 
-结论：**这是链路层按 SNI 做的域名过滤，命中的是 `*.de5.net` / `*.ccwu.cc` 这类 DNSHE 免费后缀，不是 EdgeOne 的策略，也不是站点故障**（itdog 200 个国内节点 198 个返回 200）。换域名后缀或换自有域名即可规避，EdgeOne 侧无需改动。
+**结论**：这是链路层按 SNI 做的域名过滤，命中的是 **DNSHE 免费域名后缀**（`de5.net` / `ccwu.cc` / `us.ci` 等 abused 严重的免费后缀），**不是 EdgeOne 的策略，也不是站点故障**。
+
+**影响面（itdog HTTPS 实测，335 个国内节点）**：**306 个返回 200、29 个失败**（约 91% 可用）。规律非常清晰：
+
+- 解析到**国内 CDN IP** 的节点（`61.129.7.47` / `183.3.226.35` / `111.30.144.71` / `58.250.137.36` / `123.151.137.18` / `58.247.214.47`）→ 流量不出境，**不受过滤影响，全部 200**
+- 解析到**海外 Anycast IP** 的节点（`43.174.246.115` / `43.174.247.115`）→ 流量走国际出口，**被 SNI 过滤后 RST**
+- 失败的 29 个几乎全是**中国移动**节点，少数联通 —— 移动的解析器更容易把该域名调度到海外 Anycast 集群
+
+**当前应对**（用户 2026-11-29 决定：维持现状，不动域名）：GitHub Pages 作为**国内免 VPN 首选入口**（`acientemple.github.io` 直连实测未被拦截，首页与全部子资源 200、约 0.9s）；`snake-game.de5.net` 保留为**加速线路**（可用节点走国内 CDN，速度更快）。
+
+**根治办法**（改域名后无需改任何代码）：买自有域名（.com 约 ¥60/年）→ SNI 不在黑名单 → 所有线路直连都通，且可 ICP 备案后把 EdgeOne 切到「含中国大陆」区域拿真正的大陆加速。换免费后缀（`pc.ci` 等）只能部分缓解，且免费域名仍不归本人所有、不能备案。
+
+> 注：端口 80 直连海外 Anycast IP 在本机整体不通（换任意 Host 均失败），但 443 正常。已开启强制 HTTPS，不影响使用。
 
 ### EdgeOne 部署链路
 
@@ -142,6 +157,7 @@ await window.CFDomainListAjax.requestDomainAction(fd);  // 返回 domains_html�
   - **平台从仓库构建**：保留 `buildCommand: node scripts/build-deploy.js` + `outputDirectory: ./dist`，EdgeOne 克隆仓库后自己跑构建
   - **直接上传产物目录**：上传的目录里必须自带 `edgeone.json`，但**只能有 `name` + `rewrites`**，不能带 `buildCommand` / `outputDirectory` —— 平台会对上传包再跑一次构建，带着 `buildCommand` 会因为产物里没有 `scripts/` 而报 `Func build failed`（已实测）
 - `scripts/build-deploy.js`（`npm run build:deploy`）— 把线上真正生效的 10 个文件复制到 `dist/`，并生成部署版 `dist/edgeone.json`（自动剥掉构建字段）。**不要把仓库根目录直接上传**：那里有 `node_modules/`、测试文件和 `debug-login.html` 等手工调试页，直接上传等于公开泄露
+- **两条线路的字节不同属正常**：`dist/` 从本地工作区复制（`core.autocrlf=true` → **CRLF**），GitHub Pages 发布的是 git 提交内容（**LF**），所以同一文件在 EdgeOne 上比 GitHub Pages 大「行数」那么多字节（index.html 28101 vs 27542、snake.js 253075 vs 247268…）。`vendor/*.js` 因 `.gitattributes` 的 `-text` 保持字节级一致。**比对线上资源时先确认对的是哪条线路，别误判成版本不一致**
 - `.github/workflows/deploy-edgeone.yml` — push 到 `master` 或手动触发时构建并部署。密钥走仓库 Secret `EDGEONE_API_TOKEN`；**未配置时该步安全跳过**（不报错），可用仓库变量 `EDGEONE_PROJECT_NAME`（默认 `snake-game`）、`EDGEONE_AREA`（`global` / `overseas`，默认 `overseas`）覆盖。**坑**：step 级 `if` 的可用上下文里没有 `secrets`（会报 `Unrecognized named-value: 'secrets'`），判断密钥为空要写在 `run` 脚本里
 - 本地验证部署产物：`SNAKE_ROOT=dist npx playwright test`（`tests/e2e.spec.js` 支持 `SNAKE_ROOT` 环境变量指定被测目录）
 - CLI：国内网络装包要加镜像源，否则 npm registry 拉不动
@@ -157,7 +173,8 @@ await window.CFDomainListAjax.requestDomainAction(fd);  // 返回 domains_html�
 
 - **平台默认域名一律不可长期使用**。控制台原文：「默认域名链接仅提供 3 小时限时预览，不支持直接访问未携带校验信息的链接，建议及时添加自定义域名，以确保服务持续可用」。实测大陆 IP 访问默认域名返回 **401**（`X-EOP-MSG: eo_time missing`），带 `?eo_time=` 则是 `eo_time expired`；全站资源（含 `/index.html`、`/snake.js`、`/vendor/*`）一并被拦
 - itdog 333 节点实测（默认域名 `snake-game-14u3o2wg.edgeone.dev`）：**中国大陆 277 节点全 401，港澳台/海外 43 节点全 200**，DNS 落在 `43.174.246.17` / `43.174.247.17`（Anycast/腾讯云）。说明 401 是**大陆地域门禁**，默认域名对海外用户免 token 可直接长期访问
-- itdog 200 节点实测（自定义域名 `snake-game.de5.net`，2026-11-29）：**198 个节点返回 200，仅 2 个失败**（安徽合肥移动、湖南长沙移动，均 10s 超时），覆盖电信 / 联通 / 移动 / 港澳台 / 海外，DNS 落在 `61.129.7.47`、`183.3.226.35`、`111.30.144.71`、`58.250.137.36` 等电信/联通/移动节点。**自定义域名确实解决了大陆 401 门禁**
+- itdog 200 节点实测（自定义域名 `snake-game.de5.net`，2026-11-29，**HTTP**）：**198 个节点返回 200，仅 2 个失败**（安徽合肥移动、湖南长沙移动，均 10s 超时），覆盖电信 / 联通 / 移动 / 港澳台 / 海外。**自定义域名确实解决了大陆 401 门禁**
+- itdog 335 节点实测（同一域名，**HTTPS**，启用强制 HTTPS 之后）：**306 个返回 200、29 个失败**。失败的全是解析到海外 Anycast IP 的节点（主要移动），原因见「DNSHE 免费域名后缀被国际出口按 SNI 过滤」一节
 - 预览链接的机制：`?eo_token=…&eo_time=…` → **302** 并把 token 写成 **HttpOnly Cookie**（`Max-Age=10800` = 3 小时）→ 跳转干净 URL。浏览器带 cookie 正常 200；curl / itdog 这类不保存跨重定向 Cookie 的工具会 401 —— 这不是地域封锁，是工具特性
 - 加速区域选「中国大陆可用区」或「全球可用区(含中国大陆)」时，**必须绑已 ICP 备案的自有域名**
 - 选「全球可用区(不含中国大陆)」时**免备案**，且**绑定自定义域名后长期可用、不受 3 小时预览限制**，大陆用户可访问，只是走跨境境外节点（无大陆加速，延迟与稳定性无保障）
