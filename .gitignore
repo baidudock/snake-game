@@ -11,3 +11,6 @@ dist/
 # EdgeOne CLI 本地状态与上传包（.edgeone/anonymous.json 里含认领 token，不要提交）
 .edgeone/
 *.zip
+# EdgeOne CLI 拉取的云端凭据（AI 网关密钥等），不要提交
+.env
+.tef_dist/

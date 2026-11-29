@@ -8,6 +8,10 @@
 
 ## 项目信息
 - 当前版本: 1.3.4
-- 部署地址: https://acientemple.github.io/snake-game/（GitHub Pages，备用线路）
-- 备选线路: 腾讯云 EdgeOne Makers（`npm run build:deploy` → `dist/`，CI 见 `.github/workflows/deploy-edgeone.yml`）。**长期访问必须绑自有域名**：含大陆加速区域需 ICP 备案，免备案方案只能走境外节点，详见 AGENTS.md「部署与托管」
+- 部署地址: https://acientemple.github.io/snake-game/（GitHub Pages，国内访问不稳定）
+- 腾讯云 EdgeOne Makers: 项目 `snake-game`（`makers-2hjhxr3iull2`），账号 库*西 / 工作空间 `makers-workspace`（`zone-3xztkp76ivtu`，免费版），加速区域 **overseas**（免备案）
+  - 默认域名 https://snake-game-14u3o2wg.edgeone.dev —— **大陆访问 401**，只有 3 小时 eo_token 预览链接。**必须绑自定义域名**才能长期服务
+  - 该区域绑自定义域名**不要求 ICP 备案**（大陆可访问，走跨境境外节点）；要大陆节点加速则需备案域名 + 切「含中国大陆」区域
+  - 部署命令：`npm run build:deploy` → `edgeone makers deploy ./dist -n snake-game --area overseas --json`
+  - CI：`.github/workflows/deploy-edgeone.yml`，密钥走仓库 Secret `EDGEONE_API_TOKEN`
 - 主要功能: 贪吃蛇游戏，含登录、排行榜、成就、皮肤、敏感词过滤等

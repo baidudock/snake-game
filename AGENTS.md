@@ -62,7 +62,25 @@
 | --- | --- | --- |
 | GitHub Pages | `gh-pages` 分支整目录 | `https://acientemple.github.io/snake-game/`；**国内访问不稳定** |
 | Vercel | `vercel.json`，整目录原样发布 | 免费额度内可用 |
-| 腾讯云 EdgeOne Makers | `dist/`（9 个站点文件） | 匿名部署已实测通过；**长期访问需绑自有域名**（见下） |
+| 腾讯云 EdgeOne Makers | `dist/`（9 个站点文件） | 已部署到账号内项目 `snake-game`；**默认域名对大陆 401，需绑自定义域名**（见下） |
+
+### EdgeOne 线上现状
+
+| 项 | 值 |
+| --- | --- |
+| 账号 | 库*西（APPID `1544637348`） |
+| 工作空间 | `makers-workspace`（`zone-3xztkp76ivtu`，免费版） |
+| 项目 | `snake-game`（`makers-2hjhxr3iull2`），加速区域 **overseas**（全球可用区，不含中国大陆，免备案） |
+| 默认域名 | `https://snake-game-14u3o2wg.edgeone.dev` —— 大陆访问 **401**（`X-EOP-MSG: eo_time missing`） |
+| 预览地址 | `https://snake-game-<部署ID>.edgeone.dev?eo_token=…&eo_time=…`，**3 小时有效**，控制台「构建部署 → 预览」可取 |
+| 控制台 | https://console.cloud.tencent.com/edgeone/makers/zone-3xztkp76ivtu/makers-2hjhxr3iull2 |
+
+CLI 已登录（凭据在 `~/.edgeone`），后续部署直接：
+
+```powershell
+npm run build:deploy
+edgeone makers deploy ./dist -n snake-game --area overseas --json
+```
 
 ### EdgeOne 部署链路
 
@@ -70,21 +88,24 @@
   - **平台从仓库构建**：保留 `buildCommand: node scripts/build-deploy.js` + `outputDirectory: ./dist`，EdgeOne 克隆仓库后自己跑构建
   - **直接上传产物目录**：上传的目录里必须自带 `edgeone.json`，但**只能有 `name` + `rewrites`**，不能带 `buildCommand` / `outputDirectory` —— 平台会对上传包再跑一次构建，带着 `buildCommand` 会因为产物里没有 `scripts/` 而报 `Func build failed`（已实测）
 - `scripts/build-deploy.js`（`npm run build:deploy`）— 把线上真正生效的 9 个文件复制到 `dist/`，并生成部署版 `dist/edgeone.json`（自动剥掉构建字段）。**不要把仓库根目录直接上传**：那里有 `node_modules/`、测试文件和 `debug-login.html` 等手工调试页，直接上传等于公开泄露
-- `.github/workflows/deploy-edgeone.yml` — push 到 `master` 或手动触发时构建并部署。密钥走仓库 Secret `EDGEONE_API_TOKEN`；**未配置时该步安全跳过**（不报错），可用仓库变量 `EDGEONE_PROJECT_NAME`（默认 `snake-game`）、`EDGEONE_AREA`（`global` / `overseas`，默认 `global`）覆盖。**坑**：step 级 `if` 的可用上下文里没有 `secrets`（会报 `Unrecognized named-value: 'secrets'`），判断密钥为空要写在 `run` 脚本里
+- `.github/workflows/deploy-edgeone.yml` — push 到 `master` 或手动触发时构建并部署。密钥走仓库 Secret `EDGEONE_API_TOKEN`；**未配置时该步安全跳过**（不报错），可用仓库变量 `EDGEONE_PROJECT_NAME`（默认 `snake-game`）、`EDGEONE_AREA`（`global` / `overseas`，默认 `overseas`）覆盖。**坑**：step 级 `if` 的可用上下文里没有 `secrets`（会报 `Unrecognized named-value: 'secrets'`），判断密钥为空要写在 `run` 脚本里
 - 本地验证部署产物：`SNAKE_ROOT=dist npx playwright test`（`tests/e2e.spec.js` 支持 `SNAKE_ROOT` 环境变量指定被测目录）
 - CLI：国内网络装包要加镜像源，否则 npm registry 拉不动
   `npm install --prefix "$env:TEMP\eo-cli" edgeone@1.7.7 --registry=https://registry.npmmirror.com`
+- `edgeone login --site china` 会**自动改写 `.gitignore`**（追加 `.env` / `.edgeone/*` / `.tef_dist/*`，且写成 LF、末尾无换行）—— 登录后要重新整理 `.gitignore` 的换行符
 - 匿名部署（免账号先上线，拿临时项目再认领）：
   `edgeone makers deploy ./dist -n snake-game --anonymous --site china --area global --json`
-  返回的认领 token **有效期约 1 小时**（实测），认领：`edgeone makers claim --sid <token>`（需先 `edgeone login --site china`）或用控制台认领链接。逾期未认领的临时项目会被删除，重新跑一次匿名部署即可拿到新链接
+  返回的认领 token **有效期约 1 小时**（实测），认领：`edgeone makers claim --sid <token>`（需先 `edgeone login --site china`）或用控制台认领链接。逾期未认领的临时项目会被删除，重新跑一次匿名部署即可拿到新链接。**注意**：认领链接的 token 与账号绑定，重新注册的新账号在 token 过期后认领会静默失败（控制台只回到空工作空间），所以更稳的路子是直接 `edgeone login` + `makers deploy -n <项目名>` 建在账号下
 
 ### EdgeOne 的国内可访问性硬约束
 
-官方规则，改方案前必须核对（2026-11 核对）：
+官方规则，改方案前必须核对（2026-11 实测 + 官方口径）：
 
-- 加速区域选「中国大陆可用区」或「全球可用区(含中国大陆)」时，**必须绑已 ICP 备案的自有域名**；此时项目域名/部署域名只能用带 `eo_token` 的 3 小时预览链接，超时返回 401
-- 选「全球可用区(不含中国大陆)」时**免备案**，但中国大陆网络访问平台默认域名同样返回 401，长期访问照样要绑自有域名
-- 结论：**EdgeOne 免费版不提供免备案的大陆可用地址**。国内稳定访问 = 买域名 + ICP 备案 + 选含大陆区域；不备案只能走跨境境外节点，速度与稳定性不如备案方案
+- **平台默认域名一律不可长期使用**。控制台原文：「默认域名链接仅提供 3 小时限时预览，不支持直接访问未携带校验信息的链接，建议及时添加自定义域名，以确保服务持续可用」。实测大陆 IP 访问默认域名返回 **401**（`X-EOP-MSG: eo_time missing`），带 `?eo_time=` 则是 `eo_time expired`；全站资源（含 `/index.html`、`/snake.js`、`/vendor/*`）一并被拦
+- 预览链接的机制：`?eo_token=…&eo_time=…` → **302** 并把 token 写成 **HttpOnly Cookie**（`Max-Age=10800` = 3 小时）→ 跳转干净 URL。浏览器带 cookie 正常 200；curl / itdog 这类不保存跨重定向 Cookie 的工具会 401 —— 这不是地域封锁，是工具特性
+- 加速区域选「中国大陆可用区」或「全球可用区(含中国大陆)」时，**必须绑已 ICP 备案的自有域名**
+- 选「全球可用区(不含中国大陆)」时**免备案**，且**绑定自定义域名后长期可用、不受 3 小时预览限制**，大陆用户可访问，只是走跨境境外节点（无大陆加速，延迟与稳定性无保障）
+- 结论：**免备案 + 自有域名 → 大陆可长期访问（跨境线路）；要大陆节点加速 → 买域名 + ICP 备案 + 选含大陆区域**
 - 免费版配额：项目 40 个、构建 500 次/月、存储 5 GB、单文件 25 MB、自定义域名 200 个、免费 SSL、Edge Functions 300 万/月、Cloud Functions 100 万/月
 - `rewrites` 的 `/*` → `/index.html` 是 SPA 回退，不会拦截静态资源；**不要加全局长缓存 header**，否则 `service-worker.js` 永远不更新，部署流水线会失效
 
