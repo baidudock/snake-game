@@ -10,7 +10,7 @@
   - 第三方依赖（Firebase SDK / EmailJS）已本地化到 `vendor/`，页面**不再请求任何境外 CDN**；断网时由 Service Worker 从缓存供给
 - 语法校验（项目无 lint/typecheck 配置，提交前必跑）：`node --check snake.js`、`node --check firebase.js`、`node --check config.js`、`node --check service-worker.js`；改到 `vendor/` 下的文件时加跑 `node --check vendor/*.js`
 - 自动化测试：`npx playwright test` 运行 `tests/e2e.spec.js`（Playwright Test，配置见 `playwright.config.js`）。覆盖**正常态 / SDK 缺失 / RTDB 不可达 / 断网离线**四个场景，测试自带静态服务器（随机端口），不需要 `npx serve`；改动 Firebase / Service Worker / `vendor/` 后必须跑一遍
-- 部署产物构建：`npm run build:deploy` → `dist/`（9 个线上生效文件 + 部署版 `edgeone.json`），详见「部署与托管」一节
+- 部署产物构建：`npm run build:deploy` → `dist/`（10 个线上生效文件 + 部署版 `edgeone.json`），详见「部署与托管」一节
 - 部署：GitHub Pages 走 `gh-pages` 分支（线上 `https://acientemple.github.io/snake-game/`，**国内访问不稳定**）；Vercel 走 `vercel.json`（`buildCommand: null`、`outputDirectory: "."`，整目录原样发布）；腾讯云 EdgeOne Makers 走 `edgeone.json` + `dist/`（详见「部署与托管」）；另有阿里云 OSS 手动同步
 
 ## 目录与关键文件
@@ -18,6 +18,7 @@
 线上真正生效的文件（改这些才影响玩家）：
 
 - `index.html` — 唯一入口页面（559 行），加载 `vendor/` 下的 Firebase SDK / EmailJS + `firebase.js` + `snake.js?v=1.3.4`
+- `README.html` — 「📖 使用说明」按钮打开的独立说明页（962 行，纯静态、无任何外链）。**必须进 `dist/`**：EdgeOne 的 `rewrites` 把 `/*` 回退到 `/index.html`，缺这个文件时点「使用说明」会被重写成首页而不是说明页
 - `snake.js` — 全部游戏逻辑（5784 行），三个类：`AuthSystem`、`SnakeGame`、`MultiplayerManager`；经典脚本作用域，靠 `window.*` 暴露全局对象
 - `firebase.js` — `firebaseConfig` + `FirebaseDB`（用户/成绩）+ `RoomManager`（房间与 `gameStates/` 实时对局）；**顶部有 SDK 可用性检测与本地降级逻辑**，动这块前先读下面「降级与离线机制」
 - `vendor/` — **本地化的第三方运行时依赖**（Firebase SDK 9.22.0、EmailJS browser 3.12.1）。版本、SHA-256、上游来源与更新流程见 `vendor/README.md`；**只增不改**
@@ -60,7 +61,7 @@
 
 | 线路 | 发布内容 | 状态 |
 | --- | --- | --- |
-| 腾讯云 EdgeOne Makers | `dist/`（9 个站点文件） | **正式访问地址 `https://snake-game.de5.net`**（自有域名 + 免费 HTTPS，已强制 HTTPS） |
+| 腾讯云 EdgeOne Makers | `dist/`（10 个站点文件） | **正式访问地址 `https://snake-game.de5.net`**（自有域名 + 免费 HTTPS，已强制 HTTPS） |
 | GitHub Pages | `gh-pages` 分支整目录 | `https://acientemple.github.io/snake-game/`；**国内访问不稳定**，作为备份线路保留 |
 | Vercel | `vercel.json`，整目录原样发布 | 免费额度内可用 |
 
@@ -140,7 +141,7 @@ await window.CFDomainListAjax.requestDomainAction(fd);  // 返回 domains_html�
 - `edgeone.json` — 平台配置，**两种用法字段不同，不要混用**：
   - **平台从仓库构建**：保留 `buildCommand: node scripts/build-deploy.js` + `outputDirectory: ./dist`，EdgeOne 克隆仓库后自己跑构建
   - **直接上传产物目录**：上传的目录里必须自带 `edgeone.json`，但**只能有 `name` + `rewrites`**，不能带 `buildCommand` / `outputDirectory` —— 平台会对上传包再跑一次构建，带着 `buildCommand` 会因为产物里没有 `scripts/` 而报 `Func build failed`（已实测）
-- `scripts/build-deploy.js`（`npm run build:deploy`）— 把线上真正生效的 9 个文件复制到 `dist/`，并生成部署版 `dist/edgeone.json`（自动剥掉构建字段）。**不要把仓库根目录直接上传**：那里有 `node_modules/`、测试文件和 `debug-login.html` 等手工调试页，直接上传等于公开泄露
+- `scripts/build-deploy.js`（`npm run build:deploy`）— 把线上真正生效的 10 个文件复制到 `dist/`，并生成部署版 `dist/edgeone.json`（自动剥掉构建字段）。**不要把仓库根目录直接上传**：那里有 `node_modules/`、测试文件和 `debug-login.html` 等手工调试页，直接上传等于公开泄露
 - `.github/workflows/deploy-edgeone.yml` — push 到 `master` 或手动触发时构建并部署。密钥走仓库 Secret `EDGEONE_API_TOKEN`；**未配置时该步安全跳过**（不报错），可用仓库变量 `EDGEONE_PROJECT_NAME`（默认 `snake-game`）、`EDGEONE_AREA`（`global` / `overseas`，默认 `overseas`）覆盖。**坑**：step 级 `if` 的可用上下文里没有 `secrets`（会报 `Unrecognized named-value: 'secrets'`），判断密钥为空要写在 `run` 脚本里
 - 本地验证部署产物：`SNAKE_ROOT=dist npx playwright test`（`tests/e2e.spec.js` 支持 `SNAKE_ROOT` 环境变量指定被测目录）
 - CLI：国内网络装包要加镜像源，否则 npm registry 拉不动

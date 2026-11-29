@@ -15,6 +15,7 @@ const OUT = path.join(ROOT, 'dist');
 // 线上真正生效的文件（改这个清单前先看 AGENTS.md）
 const FILES = [
     'index.html',
+    'README.html',
     'snake.js',
     'firebase.js',
     'styles.css',
