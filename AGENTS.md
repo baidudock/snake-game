@@ -125,19 +125,20 @@ await window.CFDomainListAjax.requestDomainAction(fd);  // 返回 domains_html�
 
 **现象**：本机（上海 China Mobile 出口 `39.182.6.145`）**直连** `snake-game.de5.net` 在 TLS 握手阶段被 RST（`ECONNRESET`，应用层完全无响应），走代理则 200 正常。
 
-**判别实验**（Node `tls.connect` 直连**同一个** EdgeOne IP，只换 SNI）：
+**判别实验**：Node `tls.connect` 直连**同一个** EdgeOne IP（`43.174.246.115` / `43.174.247.115`），只换 SNI，各测 8 次：
 
-| SNI | 结果 |
-| --- | --- |
-| `snake-game.de5.net` | ECONNRESET（两个 IP 均复现） |
-| `snake-game.ccwu.cc` / `us.ci` / `cc.cd` / `new.tg` / `kz.ci` / `xyz.ci` | ECONNRESET（DNSHE **全部免费后缀**） |
-| `snake-game.pc.ci` / `snake-game.eu.org` | 偶发通过（同一 IP 两轮结果不一致） |
-| `snake-game.workers.dev` / `vercel.app` / `netlify.app` | ECONNRESET |
-| `snake-game.pages.dev` / `acientemple.github.io` | TLS OK |
-| `foo.net` / `foo.cn` / `example.com` | TLS OK |
-| `snake-game-14u3o2wg.edgeone.dev` | TLS OK |
+| SNI | 通过率 | 判定 |
+| --- | --- | --- |
+| `snake-game.de5.net` | **0/8（全部 RST）** | **被拦截（确定性）** |
+| `snake-game.us.ci` / `cc.cd` / `new.tg` / `kz.ci` / `xyz.ci` / `ccwu.cc` | 0/2~2/2（全部 RST） | **被拦截 —— DNSHE 全部免费后缀** |
+| `snake-game.pc.ci` | 7/8（失败为超时非 RST） | 未拦截 |
+| `snake-game.cn.mt` | 6/8（失败为超时非 RST） | 未拦截 |
+| `snake-game.eu.org` | 5/8 | 未拦截 |
+| `snake-game.example.com`（对照组基线） | 5/8 | 基线本身就有超时 |
+| `snake-game.workers.dev` / `vercel.app` / `netlify.app` | 0/2（全部 RST） | 被拦截 |
+| `snake-game.pages.dev` / `acientemple.github.io` / `foo.net` / `foo.cn` | 全部 OK | 未拦截 |
 
-**结论**：这是链路层按 SNI 做的域名过滤，命中的是 **DNSHE 免费域名后缀**（`de5.net` / `ccwu.cc` / `us.ci` 等 abused 严重的免费后缀），**不是 EdgeOne 的策略，也不是站点故障**。
+**结论**：这是链路层按 SNI 做的域名过滤，命中的是 **DNSHE 免费域名后缀**（`de5.net` / `ccwu.cc` / `us.ci` 等 abused 严重的免费后缀），**不是 EdgeOne 的策略，也不是站点故障**。对照组基线 5/8 说明「超时」是常态噪声，只有 RST 才是拦截信号。
 
 **影响面（itdog HTTPS 实测，335 个国内节点）**：**306 个返回 200、29 个失败**（约 91% 可用）。规律非常清晰：
 
@@ -145,9 +146,15 @@ await window.CFDomainListAjax.requestDomainAction(fd);  // 返回 domains_html�
 - 解析到**海外 Anycast IP** 的节点（`43.174.246.115` / `43.174.247.115`）→ 流量走国际出口，**被 SNI 过滤后 RST**
 - 失败的 29 个几乎全是**中国移动**节点，少数联通 —— 移动的解析器更容易把该域名调度到海外 Anycast 集群
 
-**当前应对**（用户 2026-11-29 决定：维持现状，不动域名）：GitHub Pages 作为**国内免 VPN 首选入口**（`acientemple.github.io` 直连实测未被拦截，首页与全部子资源 200、约 0.9s）；`snake-game.de5.net` 保留为**加速线路**（可用节点走国内 CDN，速度更快）。
+**为什么不能靠 DNS 绕过**：EdgeOne 的 GeoDNS 按 ECS 解析，上述国内 IP 是**按省份/运营商的边缘节点**（itdog 节点与响应 IP 的省份一一对应），换节点也会变。DNSHE 只有 `us.ci` 与 `cn.mt` 两个后缀支持按运营商分线路，`de5.net` 不支持；把 A 记录钉死到某几个节点会漏掉其他省份的用户。
 
-**根治办法**（改域名后无需改任何代码）：买自有域名（.com 约 ¥60/年）→ SNI 不在黑名单 → 所有线路直连都通，且可 ICP 备案后把 EdgeOne 切到「含中国大陆」区域拿真正的大陆加速。换免费后缀（`pc.ci` 等）只能部分缓解，且免费域名仍不归本人所有、不能备案。
+**为什么不能靠加速区域绕过**：`--area global`（全球可用区含中国大陆）确实让默认域名解析到**国内 IP**（`117.185.125.194`）且不被过滤，**但控制台对自定义域名强制要求 ICP 备案**（输入域名后「下一步」置灰，表单标记 `is-error`，提示「检测到当前域名未在工信部备案，将无法被顺利添加」）。免费 DNSHE 子域名没有注册商实名认证，**无法备案**。另外加速区域在**项目创建时固定**，`edgeone makers deploy --area global` 对已有项目无效（区域仍是「全球可用区（不含中国大陆）」）。
+
+**当前应对**（用户 2026-11-29 决定：维持现状，不动域名）：**GitHub Pages 作为国内免 VPN 首选入口**（`acientemple.github.io` 直连实测未被拦截，首页与全部子资源 200、约 0.9s）；`snake-game.de5.net` 保留为**加速线路**（可用节点走国内 CDN，速度更快）。README 与「使用说明」页都已标注两个地址与「打不开就换另一个」。
+
+**两条可选的根治路径**（都需用户付费/授权）：
+- **DNSHE 注册 `snake-game.pc.ci`** —— 一次性 **$3.00**，**续期免费**，不占注册配额。已实测该后缀未被拦截；绑定到现有项目后，那 9% 拿到海外 Anycast IP 的用户也能连上（走境外节点，慢但可用）
+- **买自有域名**（.com 约 ¥60/年）—— 同样不被拦截，且**可 ICP 备案**，备案后能把 EdgeOne 切到「含中国大陆」区域拿真正的大陆节点加速
 
 > 注：端口 80 直连海外 Anycast IP 在本机整体不通（换任意 Host 均失败），但 443 正常。已开启强制 HTTPS，不影响使用。
 
