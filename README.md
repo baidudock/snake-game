@@ -13,9 +13,13 @@
 
 ## 🌐 在线地址
 
-- GitHub Pages: https://acientemple.github.io/snake-game/
-- 腾讯云 EdgeOne Makers: https://snake-game-14u3o2wg.edgeone.dev
-  - ⚠️ EdgeOne 平台默认域名对中国大陆访问返回 401，且仅提供 3 小时限时预览链接。绑定自定义域名后可长期正常访问（筹备中）；港澳台与海外用户可直接访问。
+- 腾讯云 EdgeOne Makers（推荐，国内可访问）: **https://snake-game.de5.net**
+  - 自有域名 + 免费 HTTPS 证书，已强制 HTTPS（HTTP 自动 302 跳转）。
+  - itdog 实测 200 个国内多运营商节点，198 个返回 200（电信 / 联通 / 移动 / 港澳台）。
+- GitHub Pages（备份线路）: https://acientemple.github.io/snake-game/
+  - ⚠️ 国内访问不稳定。
+- EdgeOne 平台默认域名: https://snake-game-14u3o2wg.edgeone.dev
+  - ⚠️ 仅 3 小时限时预览，大陆访问返回 401，仅供内部调试用。
 
 ## 🕹️ 操作方式
 

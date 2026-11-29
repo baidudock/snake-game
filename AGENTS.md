@@ -60,9 +60,9 @@
 
 | 线路 | 发布内容 | 状态 |
 | --- | --- | --- |
-| GitHub Pages | `gh-pages` 分支整目录 | `https://acientemple.github.io/snake-game/`；**国内访问不稳定** |
+| 腾讯云 EdgeOne Makers | `dist/`（9 个站点文件） | **正式访问地址 `https://snake-game.de5.net`**（自有域名 + 免费 HTTPS，已强制 HTTPS） |
+| GitHub Pages | `gh-pages` 分支整目录 | `https://acientemple.github.io/snake-game/`；**国内访问不稳定**，作为备份线路保留 |
 | Vercel | `vercel.json`，整目录原样发布 | 免费额度内可用 |
-| 腾讯云 EdgeOne Makers | `dist/`（9 个站点文件） | 已部署到账号内项目 `snake-game`；**默认域名对大陆 401，需绑自定义域名**（见下） |
 
 ### EdgeOne 线上现状
 
@@ -71,7 +71,10 @@
 | 账号 | 库*西（APPID `1544637348`） |
 | 工作空间 | `makers-workspace`（`zone-3xztkp76ivtu`，免费版） |
 | 项目 | `snake-game`（`makers-2hjhxr3iull2`），加速区域 **overseas**（全球可用区，不含中国大陆，免备案） |
-| 默认域名 | `https://snake-game-14u3o2wg.edgeone.dev` —— 大陆访问 **401**（`X-EOP-MSG: eo_time missing`） |
+| **正式域名** | **`https://snake-game.de5.net`** —— 已绑定、状态「已生效」、已配免费证书、已强制 HTTPS（HTTP → 302） |
+| 域名 CNAME | `snake-game.de5.net.pages.dnsoe4.com` |
+| HTTPS 证书 | EdgeOne 免费证书（自动申请 / 自动续签），TrustAsia DV TLS RSA CA 2025，RSA 2048，到期前 15 天自动更新 |
+| 默认域名 | `https://snake-game-14u3o2wg.edgeone.dev` —— 大陆访问 **401**（`X-EOP-MSG: eo_time missing`），**仅供内部调试** |
 | 预览地址 | `https://snake-game-<部署ID>.edgeone.dev?eo_token=…&eo_time=…`，**3 小时有效**，控制台「构建部署 → 预览」可取 |
 | 控制台 | https://console.cloud.tencent.com/edgeone/makers/zone-3xztkp76ivtu/makers-2hjhxr3iull2 |
 
@@ -81,6 +84,56 @@ CLI 已登录（凭据在 `~/.edgeone`），后续部署直接：
 npm run build:deploy
 edgeone makers deploy ./dist -n snake-game --area overseas --json
 ```
+
+### 自有域名（DNSHE 免费二级域名）
+
+| 项 | 值 |
+| --- | --- |
+| 域名 | `snake-game.de5.net`，DNSHE 注册，domain_id `5566474896` |
+| 到期 | **2027-11-29**（默认注册期 1 年） |
+| 权威 NS | `a.ns.dnshe.org` / `b.ns.dnshe.org` |
+| DNS 记录 | `@ CNAME snake-game.de5.net.pages.dnsoe4.com`（TTL 600）；`edgeonereclaim TXT reclaim-…`（EdgeOne 归属权验证用，可保留） |
+| 续期 | 到期前 180 天内可免费续期；「功能中心 → 域名永久升级」可转永久；未续期过赎回期或违规会删除 |
+| 账号额度 | 5 个域名，同账号另有 `zj3.ccwu.cc`、`gastation.ccwu.cc` |
+
+**这是过渡方案**：免费域名不归本人所有、默认 1 年需续期、不能 ICP 备案。长期运营应购买自有域名（买了也先用 overseas 区域，不必等备案，备案完再切含大陆区域）。
+
+**DNSHE 注册页有 bug**：「确认注册」按钮的 submit 处理器只触发 `ajax_registration_requirements`，不发注册请求。绕过办法：
+
+```js
+const fd = new FormData(document.getElementById('registerForm'));
+fd.set('domain_action', 'register');
+await window.CFDomainListAjax.requestDomainAction(fd);  // 返回 domains_html，含新域名行
+```
+
+### EdgeOne 绑定自定义域名的实测流程
+
+按此顺序操作，已完整跑通一次：
+
+1. 控制台「域名管理 → 添加自定义域名」→ 填 `snake-game.de5.net` → 关联环境「生产」→ 下一步
+2. **归属权验证 TXT**：EdgeOne 控制台显示的解析内容是 `edgeonereclaim.snake-game`（少一段），但接口 `VerifyDomainOwnership` 实际要求查询 **FQDN `edgeonereclaim.snake-game.de5.net`**。按 FQDN 建 TXT（记录名填 `edgeonereclaim`）才能通过
+3. 点「验证」→ 接口返回 `"Status":"success"`，行状态转「部署中」
+4. 等 EdgeOne 给出 CNAME 目标（从 `DescribePagesResources` 的 `Cname` 字段取，本项目为 `snake-game.de5.net.pages.dnsoe4.com`），在 DNSHE 建 `@ CNAME` 指向它
+5. DNS 传播后状态自动转「已生效」
+6. 「HTTPS 配置 → 配置 → 申请免费证书 → 自动验证 → 保存」，约 1-2 分钟签发并显示「已部署」
+7. 勾选「强制 HTTPS」→ 弹出「强制 HTTPS 配置」对话框（配置状态勾选、重定向方式 302）→ 保存
+
+**坑**：DNSHE 的记录名是相对当前域名拼接的 —— `edgeonereclaim` → `edgeonereclaim.snake-game.de5.net`，`@` → `snake-game.de5.net`。
+
+### ⚠️ 部分国内运营商直连会按域名 RST（重要）
+
+本机（上海 China Mobile 出口 `39.182.6.145`）**直连** `snake-game.de5.net` 在 TLS 握手阶段被 RST（`ECONNRESET`，应用层完全无响应），走代理则 200 正常。
+
+判别实验（Node `tls.connect` 直连同一 IP 换 SNI）：
+
+| SNI | 结果 |
+| --- | --- |
+| `snake-game.de5.net` | ECONNRESET |
+| `snake-game-14u3o2wg.edgeone.dev` | TLS OK |
+| `foo.net` / `foo.cn` / `example.com` | TLS OK |
+| `gastation.ccwu.cc` / `zj3.ccwu.cc`（DNSHE 其他域名） | ECONNRESET |
+
+结论：**这是链路层按 SNI 做的域名过滤，命中的是 `*.de5.net` / `*.ccwu.cc` 这类 DNSHE 免费后缀，不是 EdgeOne 的策略，也不是站点故障**（itdog 200 个国内节点 198 个返回 200）。换域名后缀或换自有域名即可规避，EdgeOne 侧无需改动。
 
 ### EdgeOne 部署链路
 
@@ -103,6 +156,7 @@ edgeone makers deploy ./dist -n snake-game --area overseas --json
 
 - **平台默认域名一律不可长期使用**。控制台原文：「默认域名链接仅提供 3 小时限时预览，不支持直接访问未携带校验信息的链接，建议及时添加自定义域名，以确保服务持续可用」。实测大陆 IP 访问默认域名返回 **401**（`X-EOP-MSG: eo_time missing`），带 `?eo_time=` 则是 `eo_time expired`；全站资源（含 `/index.html`、`/snake.js`、`/vendor/*`）一并被拦
 - itdog 333 节点实测（默认域名 `snake-game-14u3o2wg.edgeone.dev`）：**中国大陆 277 节点全 401，港澳台/海外 43 节点全 200**，DNS 落在 `43.174.246.17` / `43.174.247.17`（Anycast/腾讯云）。说明 401 是**大陆地域门禁**，默认域名对海外用户免 token 可直接长期访问
+- itdog 200 节点实测（自定义域名 `snake-game.de5.net`，2026-11-29）：**198 个节点返回 200，仅 2 个失败**（安徽合肥移动、湖南长沙移动，均 10s 超时），覆盖电信 / 联通 / 移动 / 港澳台 / 海外，DNS 落在 `61.129.7.47`、`183.3.226.35`、`111.30.144.71`、`58.250.137.36` 等电信/联通/移动节点。**自定义域名确实解决了大陆 401 门禁**
 - 预览链接的机制：`?eo_token=…&eo_time=…` → **302** 并把 token 写成 **HttpOnly Cookie**（`Max-Age=10800` = 3 小时）→ 跳转干净 URL。浏览器带 cookie 正常 200；curl / itdog 这类不保存跨重定向 Cookie 的工具会 401 —— 这不是地域封锁，是工具特性
 - 加速区域选「中国大陆可用区」或「全球可用区(含中国大陆)」时，**必须绑已 ICP 备案的自有域名**
 - 选「全球可用区(不含中国大陆)」时**免备案**，且**绑定自定义域名后长期可用、不受 3 小时预览限制**，大陆用户可访问，只是走跨境境外节点（无大陆加速，延迟与稳定性无保障）
