@@ -13,7 +13,7 @@
 
 ## 🌐 在线地址
 
-- **GitHub Pages（国内免 VPN 首选，对外分享用这个）**: https://acientemple.github.io/snake-game/
+- **GitHub Pages（国内免 VPN 首选，对外分享用这个）**: https://baidudock.github.io/snake-game/
   - 直连实测正常：首页与全部子资源均返回 200，响应约 0.9s，不受域名拦截影响。
 - 腾讯云 EdgeOne Makers（加速线路）: https://snake-game.de5.net
   - 自有域名 + 免费 HTTPS 证书，已强制 HTTPS（HTTP 自动 302 跳转）。
