@@ -1,0 +1,74 @@
+name: 部署到 GitHub Pages
+
+# 为什么需要这个工作流：
+#
+# gh-pages 分支此前直接存放仓库根目录内容，GitHub Pages 以 legacy 模式整目录发布，
+# 导致调试页（debug-login.html 等）、dev/ 目录、甚至 tools/ 下的源码脚本
+# 都能被公网直接访问（实测均返回 200）。
+#
+# 现在改为：gh-pages 分支只存放 dist/ 构建产物，
+# 与 EdgeOne Makers、Vercel 两条线路保持一致 —— 三条线路发布的文件集合完全相同。
+#
+# 仓库根目录的内容仍由 master 分支承载（可正常 clone），
+# 只有「公网可访问的站点」被收敛到构建产物。
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 同一分支连续推送时，取消上一次未完成的部署
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 准备 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 构建部署产物
+        run: npm run build:deploy
+
+      # edgeone.json 是 EdgeOne Makers 的平台配置（rewrites + headers），
+      # 只对 EdgeOne 上传有意义。Pages 不需要它 —— 留着只是白暴露平台配置细节。
+      - name: 移除平台专用配置
+        run: rm -f dist/edgeone.json
+
+      # 把 dist/ 的内容推到 gh-pages 分支根目录。
+      # 用 --force 覆盖，因为 gh-pages 分支是纯产物分支，不含需要保留的历史。
+      # git config 里的邮箱必须是 noreply 形式：GitHub 的邮箱隐私保护会拒绝
+      # 含有私人邮箱（acientemple@gmail.com）的推送，报 GH007。
+      - name: 发布到 gh-pages 分支
+        env:
+          GIT_AUTHOR_NAME: 'James Chow'
+          GIT_AUTHOR_EMAIL: '43695197+baidudock@users.noreply.github.com'
+          GIT_COMMITTER_NAME: 'James Chow'
+          GIT_COMMITTER_EMAIL: '43695197+baidudock@users.noreply.github.com'
+        run: |
+          # 先在仓库根目录取当前提交的短哈希，再切到 dist/。
+          # （切过去之后 git rev-parse 拿到的是新建的空仓库，没有 HEAD。）
+          SHA=$(git rev-parse --short HEAD)
+          cd dist
+          git init -q
+          git config user.name "$GIT_AUTHOR_NAME"
+          git config user.email "$GIT_AUTHOR_EMAIL"
+          git add -A
+          git commit -q -m "构建产物: 来源提交 $SHA"
+          git push --force \
+            "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" \
+            HEAD:gh-pages
