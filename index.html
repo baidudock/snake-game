@@ -6,12 +6,32 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#667eea">
+    <!--
+      内容安全策略（CSP）
+      EdgeOne / Vercel 线路通过 HTTP 响应头下发 CSP（见 edgeone.json / vercel.json）；
+      GitHub Pages 不支持自定义响应头，故在此用 meta 标签补一份，覆盖三条线路。
+      注意：meta 形式的 CSP 不支持 frame-ancestors、report-uri、sandbox 等指令，
+      这些仍需由 EdgeOne / Vercel 的响应头承担。
+    -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://*.firebasedatabase.app; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebaseio.com wss://*.firebasedatabase.app https://api.github.com https://api.emailjs.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>贪吃蛇游戏</title>
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="styles.css">
     <!-- Firebase SDK（已本地化到 vendor/，不依赖境外 CDN；版本与校验值见 vendor/README.md） -->
     <script src="vendor/firebase-app-compat.js"></script>
     <script src="vendor/firebase-database-compat.js"></script>
+    <!--
+      Firebase Auth SDK（可选增强，服务端鉴权用）。
+
+      注意：它的 UMD 包装器会读取 firebase.INTERNAL.modularAPIs。
+      当 app-compat 加载失败时该属性不存在，脚本执行即抛 ReferenceError。
+      为了与 database SDK 保持一致的可降级性，这里不直接 <script src>，
+      改由 firebase.js 在确认 app-compat 可用后再动态注入 —— 这样
+      app-compat 缺失时 Auth 不会被加载，也就不会抛错。
+
+      详见 firebase.js 的 loadAuthSdk()。
+    -->
 </head>
 <body>
     <!-- 成就提示 -->
@@ -554,6 +574,20 @@
                     console.log('Service Worker 注册失败:', error);
                 });
         }
+
+        // ============================================
+        // 鉴权服务地址（服务端鉴权）
+        // ============================================
+        //
+        // 部署 server/ 下的鉴权服务后，把这里改成实际地址，例如：
+        //   window.SNAKE_AUTH_SERVER = 'https://auth.snake-game.de5.net';
+        //
+        // 保持空字符串时：
+        //   - 注册 / 登录会回退到本地流程（密码哈希写入数据库，安全性较低）
+        //   - 数据库规则若已部署，读写会因未认证而失败
+        //
+        // 详见 server/README.md 与 AGENTS.md「安全」一节。
+        window.SNAKE_AUTH_SERVER = '';
     </script>
 </body>
 </html>

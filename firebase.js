@@ -226,6 +226,50 @@ function wrapDatabase(db) {
     });
 }
 
+// ============================================
+// Firebase Auth SDK 动态加载
+// ============================================
+//
+// 为什么不用 <script src> 直接引入：
+//   firebase-auth-compat.js 的 UMD 包装器会读取 firebase.INTERNAL.modularAPIs。
+//   若 app-compat 加载失败（离线、CDN 故障、被拦截），firebase 对象存在但
+//   缺少 INTERNAL 属性，Auth 脚本执行的那一刻就抛 ReferenceError，
+//   导致整页白屏 —— 与 database SDK 已有的降级保护相矛盾。
+//
+// 解决：等 firebase.js 确认 app-compat 可用后，再动态注入 Auth 脚本。
+// app-compat 缺失 → Auth 根本不加载 → 不会有异常；
+// Auth 加载失败   → 捕获后静默降级，上层继续走本地模式。
+function loadAuthSdk() {
+    return new Promise((resolve) => {
+        if (typeof firebase !== 'undefined' && firebase.INTERNAL) {
+            // 已经有别的途径加载过 Auth，直接用
+            if (typeof firebase.auth === 'function') {
+                resolve(true);
+                return;
+            }
+        }
+
+        const existing = document.querySelector('script[data-firebase-auth]');
+        if (existing) {
+            existing.addEventListener('load', () => resolve(typeof firebase !== 'undefined' && typeof firebase.auth === 'function'));
+            existing.addEventListener('error', () => resolve(false));
+            return;
+        }
+
+        const script = document.createElement('script');
+        script.src = 'vendor/firebase-auth-compat.js';
+        script.setAttribute('data-firebase-auth', 'true');
+        script.onload = () => {
+            resolve(typeof firebase !== 'undefined' && typeof firebase.auth === 'function');
+        };
+        script.onerror = () => {
+            console.warn('Firebase Auth SDK 加载失败，已回退本地模式');
+            resolve(false);
+        };
+        document.head.appendChild(script);
+    });
+}
+
 // SDK 是否可用
 const firebaseSdkAvailable = (typeof firebase !== 'undefined' && typeof firebase.database === 'function');
 
@@ -250,19 +294,124 @@ if (!firebaseSdkAvailable) {
 
 // 初始化 Firebase（带错误处理）
 let database = null;
+let auth = null;
 try {
     firebase.initializeApp(firebaseConfig);
     database = firebase.database();
     // 是否启用 Firebase（SDK 缺失时为 false，数据只保存在浏览器本地）
     window.useFirebase = firebaseSdkAvailable;
+    window.useFirebaseAuth = false;
 } catch (e) {
     console.error('Firebase 初始化失败:', e);
     window.useFirebase = false;
+    window.useFirebaseAuth = false;
     firebaseRemoteUnreachable = true;
     // 初始化失败时装空实现桩，保证上层不会因数据库不可用而崩溃
     window.firebase = createFirebaseStub();
     database = firebase.database();
 }
+
+// 异步加载 Auth SDK 并初始化 Auth
+//
+// 必须在 app-compat 可用之后才加载 —— 见 loadAuthSdk() 的注释。
+// 这个过程不阻塞页面启动：Auth 只是可选增强，加载失败会静默降级。
+(function initAuthWhenReady() {
+    if (!firebaseSdkAvailable) {
+        // app-compat 缺失，不加载 Auth（否则会因缺少 firebase.INTERNAL 而抛错）
+        console.warn('Firebase SDK 不可用，跳过 Auth 加载，已启用本地降级模式');
+        return;
+    }
+    loadAuthSdk().then((loaded) => {
+        if (!loaded) return;
+        try {
+            auth = firebase.auth();
+            window.useFirebaseAuth = true;
+            console.log('Firebase Auth 已就绪');
+        } catch (e) {
+            console.warn('Firebase Auth 初始化失败，将使用本地降级模式:', e.message);
+            auth = null;
+            window.useFirebaseAuth = false;
+        }
+    }).catch(e => {
+        console.warn('Auth 加载异常，已回退本地模式:', e.message);
+        window.useFirebaseAuth = false;
+    });
+})();
+
+// ============================================
+// Firebase Auth 封装
+// ============================================
+//
+// 背景：安全审计发现原项目的鉴权完全在客户端 —— 密码用 simpleHash 存进
+// 匿名可写的数据库，管理员标志位 isAdmin 也是数据库里的一个普通字段。
+// 任何人都能读走全部账号的密码哈希并自行提权。
+//
+// 修复思路：用 Firebase Authentication 承载身份，让数据库规则能够依据
+// auth.uid / auth.token 做服务端鉴权（见 database.rules.json）。
+//
+// 重要约束 —— 必须先在 Firebase 控制台启用 Authentication：
+//   1. Authentication → Sign-in method → 启用「Custom」；
+//   2. Admin SDK 侧用 createCustomToken(uid, { username }) 签发自定义 token；
+//   3. 客户端用 signInWithCustomToken(token) 换取 ID token；
+//   4. ID token 的 claims 里带 username，供规则中 auth.token.username 匹配。
+//
+// 客户端无法自行签发 token —— 这是「服务端鉴权」与「客户端鉴权」的本质差别。
+const FirebaseAuth = {
+    isAvailable() {
+        return auth !== null && window.useFirebaseAuth;
+    },
+
+    // 当前是否已登录（已换取 ID token）
+    isSignedIn() {
+        if (!this.isAvailable()) return false;
+        return !!(auth && auth.currentUser);
+    },
+
+    // 获取当前用户的 ID token（供数据库规则鉴权）
+    async getIdToken(forceRefresh = false) {
+        if (!this.isAvailable() || !auth.currentUser) return null;
+        try {
+            return await auth.currentUser.getIdToken(forceRefresh);
+        } catch (e) {
+            console.warn('获取 ID token 失败:', e.message);
+            return null;
+        }
+    },
+
+    // 用自定义 token 登录
+    async signInWithCustomToken(customToken) {
+        if (!this.isAvailable()) return { success: false, error: 'Firebase Auth 不可用' };
+        try {
+            const credential = await auth.signInWithCustomToken(customToken);
+            return { success: true, user: credential.user };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    },
+
+    // 匿名登录（游客模式使用）
+    async signInAnonymously() {
+        if (!this.isAvailable()) return { success: false, error: 'Firebase Auth 不可用' };
+        try {
+            const credential = await auth.signInAnonymously();
+            return { success: true, user: credential.user };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    },
+
+    // 登出
+    async signOut() {
+        if (!this.isAvailable()) return;
+        try {
+            await auth.signOut();
+        } catch (e) {
+            console.warn('登出失败:', e.message);
+        }
+    }
+};
+
+window.FirebaseAuth = FirebaseAuth;
 
 // 数据操作函数
 const FirebaseDB = {

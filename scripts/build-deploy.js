@@ -23,6 +23,7 @@ const FILES = [
     'manifest.json',
     'vendor/firebase-app-compat.js',
     'vendor/firebase-database-compat.js',
+    'vendor/firebase-auth-compat.js',
     'vendor/email.min.js'
 ];
 
@@ -51,7 +52,10 @@ console.log('构建完成：' + FILES.length + ' 个文件 -> dist/');
 const rootConfig = JSON.parse(fs.readFileSync(path.join(ROOT, 'edgeone.json'), 'utf8'));
 const deployConfig = {
     name: rootConfig.name,
-    rewrites: rootConfig.rewrites
+    rewrites: rootConfig.rewrites,
+    // headers 是运行时生效的安全响应头，必须随产物一起上传。
+    // 只剥掉 buildCommand / outputDirectory 这类「从仓库构建」时才用的字段。
+    headers: rootConfig.headers
 };
 fs.writeFileSync(
     path.join(OUT, 'edgeone.json'),

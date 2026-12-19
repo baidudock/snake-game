@@ -14,3 +14,11 @@ dist/
 # EdgeOne CLI 拉取的云端凭据（AI 网关密钥等），不要提交
 .env
 .tef_dist/
+# 服务端鉴权模块的本地凭据（Service Account 私钥）
+server/service-account*.json
+# 服务端用户库（密码哈希落盘，绝不入库）
+server/users.json
+# WorkBuddy 工具内部目录（项目记忆，非项目产物）
+.workbuddy/
+# 临时验证脚本
+.tmp-rules-test/

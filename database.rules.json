@@ -1,0 +1,86 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "admins": {
+      ".read": false,
+      ".write": false,
+      "$uid": {
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+
+    "users": {
+      ".read": false,
+      ".write": false,
+      "$username": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.token.username == $username",
+
+        "password": {
+          ".write": "auth != null && (auth.token.username == $username || root.child('admins').child(auth.uid).val() == true)"
+        },
+        "isAdmin": {
+          ".write": "auth != null && root.child('admins').child(auth.uid).val() == true"
+        },
+        "data": {
+          ".write": "auth != null && auth.token.username == $username"
+        },
+        "email": {
+          ".write": "auth != null && (auth.token.username == $username || root.child('admins').child(auth.uid).val() == true)"
+        },
+        "$other": {
+          ".write": "auth != null && (auth.token.username == $username || root.child('admins').child(auth.uid).val() == true)"
+        }
+      }
+    },
+
+    "records": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "$recordId": {
+        ".write": "auth != null && (!data.exists() || data.child('owner').val() == auth.uid)"
+      }
+    },
+
+    "topRecords": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+
+    "achievements": {
+      ".read": "auth != null",
+      ".write": false,
+      "$username": {
+        ".write": "auth != null && auth.token.username == $username"
+      }
+    },
+
+    "badwords": {
+      ".read": "auth != null",
+      ".write": "auth != null && root.child('admins').child(auth.uid).val() == true"
+    },
+
+    "gameStates": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "$roomId": {
+        ".write": "auth != null"
+      }
+    },
+
+    "rooms": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "$roomId": {
+        ".write": "auth != null"
+      }
+    },
+
+    "todolist": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    }
+  }
+}

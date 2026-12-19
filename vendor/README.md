@@ -15,6 +15,7 @@
 |---|---|---|---|---|
 | `firebase-app-compat.js` | 9.22.0 | <https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js> | Apache-2.0 | 28,949 |
 | `firebase-database-compat.js` | 9.22.0 | <https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js> | Apache-2.0 | 165,658 |
+| `firebase-auth-compat.js` | 9.22.0 | <https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js> | Apache-2.0 | 132,195 |
 | `email.min.js` | 3.12.1 | <https://unpkg.com/@emailjs/browser@3/dist/email.min.js> | MIT | 2,058 |
 
 - `@emailjs/browser@3` 的 `@3` 标签当前解析到 **3.12.1**。已与 npm 官方 tarball
@@ -30,7 +31,14 @@
 249F5139F01396E20B067FBE6DB17315981FB1C36C64D64DF224BCF0F8750EAB  email.min.js
 2D038B9F99CDC28119B4E5C2A4ED86D561FC36C051E515EF35176B1CABE780C1  firebase-app-compat.js
 1FDD331F8FD0448F9D7CE97573CB828A83AAD7A7BB2C4DA0E75FDB9563EEF129  firebase-database-compat.js
+1451E1285D1A09EED6C9F71B07BA01FB097ADD66B024D13E2454BA07D50A53C6  firebase-auth-compat.js
 ```
+
+- `firebase-auth-compat.js` 于 2026-12-17 安全审计后新增，用于服务端鉴权改造
+  （签发 Custom Token → 客户端换取 ID token → 数据库规则依据 `auth.uid` 鉴权）。
+  该文件**不是**用 `<script src>` 直接引入，而是由 `firebase.js` 的 `loadAuthSdk()`
+  在确认 app-compat 可用后动态注入 —— 避免 UMD 包装器读取
+  `firebase.INTERNAL.modularAPIs` 时抛 `ReferenceError` 导致整页白屏。
 
 ## 更新流程
 

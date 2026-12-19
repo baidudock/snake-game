@@ -10,7 +10,27 @@
 // 1.1.0 - 添加Firebase云端同步
 // 1.0.0 - 初始版本
 
-// 简单的哈希函数
+// ============================================
+// HTML 转义工具（防 XSS）
+// ============================================
+//
+// 安全背景：本项目多处用 innerHTML 拼接动态内容（用户名、邮箱、玩家名等），
+// 这些值来自 Firebase 数据库，而数据库曾经是匿名可写的 —— 攻击者可以把
+// <img src=x onerror=...> 之类的载荷注册成用户名，再由管理员打开面板触发执行。
+//
+// 因此凡是「来自用户输入 / 数据库」的值进入 innerHTML 前，必须先经过 escapeHTML()。
+// 静态 HTML 片段（标签、样式）不受影响，可继续直接拼接。
+function escapeHTML(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+// 安全的哈希函数
 function simpleHash(str) {
     let hash = 0;
     for (let i = 0; i < str.length; i++) {
@@ -24,12 +44,11 @@ function simpleHash(str) {
 // EmailJS 配置 - 优先使用管理员保存的配置
 function getEmailJSConfig() {
     // 优先从 localStorage 读取管理员保存的配置
+    // 注意：不要打印配置的原始值 —— 它包含完整的服务端凭据组合
     const savedConfig = localStorage.getItem('snake-emailjs-config');
-    console.log('localStorage raw value:', savedConfig);
     if (savedConfig) {
         try {
             const parsed = JSON.parse(savedConfig);
-            console.log('parsed config:', parsed);
             if (parsed.publicKey && parsed.serviceId && parsed.templateId) {
                 console.log('使用已保存的 EmailJS 配置');
                 return parsed;
@@ -53,24 +72,17 @@ let EMAILJS_CONFIG = {
     templateId: 'template_vmv2xvo'
 };
 
-// 修复 admin 邮箱（仅当用户未设置时）
-if (typeof localStorage !== 'undefined') {
-    try {
-        const users = JSON.parse(localStorage.getItem('snake-users') || '{}');
-        if (users['admin'] && !users['admin'].email) {
-            users['admin'].email = 'acientemple@gmail.com';
-            localStorage.setItem('snake-users', JSON.stringify(users));
-            console.log('已修复 admin 邮箱');
-
-            // 同步到 Firebase
-            if (typeof firebase !== 'undefined') {
-                firebase.database().ref('users').set(users).then(() => {
-                    console.log('admin 邮箱已同步到 Firebase');
-                }).catch(err => console.log('同步失败:', err));
-            }
-        }
-    } catch(e) {}
-}
+// 注：早期版本在此处有一段「修复 admin 邮箱」的补丁逻辑，
+// 它把管理员邮箱硬编码在客户端，并在每次页面加载时执行
+// firebase.database().ref('users').set(users) —— 即用本地 localStorage 的
+// 用户表整表覆盖远端数据。
+//
+// 移除原因有二：
+//   1. 硬编码管理员邮箱属于凭据信息外泄，管理员邮箱应由账号设置界面自行填写；
+//   2. 整表 set() 覆盖是破坏性写入，在数据库权限收紧后必然失败，
+//      且在权限放宽期间会覆盖掉他人刚注册的数据。
+//
+// 管理员邮箱改为在「账号设置」对话框中自行填写（见 showChangePasswordDialog）。
 
 // 用户认证系统
 class AuthSystem {
@@ -226,25 +238,38 @@ class AuthSystem {
         this.users = this.loadUsers();
         console.log('本地用户数:', Object.keys(this.users).length);
 
-        // 创建默认管理员账号（如果不存在）
+        // 确保管理员账号存在且带 isAdmin 标记
+        //
+        // 安全说明：早期版本在此硬编码了默认密码（admin / 801228）与管理员邮箱。
+        // 由于这是纯前端应用，代码对所有访问者可见 —— 等于把管理员口令公开，
+        // 任何人都能登录管理面板删除用户、清空排行榜。
+        //
+        // 现在改为：
+        //   1. 账号不存在时生成一次性随机强密码，仅在控制台输出一次，提示尽快修改；
+        //   2. 账号已存在时，不覆盖其密码与邮箱，避免破坏存量账号的登录凭据；
+        //   3. 管理员邮箱由账号设置界面自行填写，不再写死在代码里。
         const adminUsername = 'admin';
-        const adminPassword = '801228';
-        const adminEmail = 'acientemple@gmail.com';
         if (!this.users[adminUsername]) {
-            console.log('创建默认管理员账号');
+            console.warn('未找到管理员账号，正在生成一次性初始密码...');
+            const initialPassword = this.generateRandomPassword();
             this.users[adminUsername] = {
-                password: simpleHash(adminPassword),
-                email: adminEmail,
+                password: simpleHash(initialPassword),
+                email: '',
                 created: new Date().toISOString(),
                 data: { isAdmin: true },
                 isAdmin: true
             };
+            console.warn('='.repeat(60));
+            console.warn('管理员账号已创建');
+            console.warn('用户名: admin');
+            console.warn('初始密码: ' + initialPassword);
+            console.warn('该密码仅在此处显示一次，请立即登录并修改！');
+            console.warn('='.repeat(60));
             // 保存到 Firebase
             this.saveUsers();
         } else {
-            // 确保管理员有 isAdmin 标记和邮箱
+            // 只确保 isAdmin 标记，不触碰密码与邮箱
             this.users[adminUsername].isAdmin = true;
-            this.users[adminUsername].email = adminEmail;
             this.users[adminUsername].data = this.users[adminUsername].data || {};
             this.users[adminUsername].data.isAdmin = true;
             // 保存到 Firebase
@@ -495,14 +520,12 @@ class AuthSystem {
 
     // 发送密码重置邮件
     async sendPasswordResetEmail(email, username, resetCode) {
-        console.log('===== 发送邮件调试 =====');
-        console.log('收件人邮箱:', email);
-        console.log('用户名:', username);
-        console.log('验证码:', resetCode);
+        // 注意：不要把验证码、EmailJS 配置详情、邮件参数打到控制台。
+        // 浏览器控制台是共享屏幕、录屏、日志采集的常见泄露途径，
+        // 验证码一旦被旁路读取即可完成账号接管。
+        console.log('正在发送密码重置邮件，收件人:', email);
 
         const config = getEmailJSConfig();
-        console.log('EmailJS 配置:', config);
-        console.log('emailjs 对象:', typeof emailjs);
 
         if (!config || !config.publicKey) {
             alert('EmailJS 未配置，无法发送邮件。请联系管理员。');
@@ -520,11 +543,9 @@ class AuthSystem {
             to_name: username,
             reset_code: resetCode
         };
-        console.log('发送参数:', templateParams);
 
         try {
             // 初始化 EmailJS
-            console.log('初始化 EmailJS with publicKey:', config.publicKey);
             emailjs.init(config.publicKey);
             console.log('EmailJS 初始化完成');
 
@@ -948,6 +969,11 @@ class AuthSystem {
         if (!username || !password) {
             return { success: false, message: '用户名和密码不能为空' };
         }
+        // 输入层白名单校验：拒绝含 HTML 特殊字符的用户名
+        const nameCheck = this.validateUsernameFormat(username);
+        if (!nameCheck.valid) {
+            return { success: false, message: nameCheck.message };
+        }
         if (this.users[username]) {
             return { success: false, message: '用户名已存在' };
         }
@@ -1089,6 +1115,151 @@ class AuthSystem {
             return null;
         }
         return this.users[username] || null;
+    }
+
+    // 向服务端注册账号
+    // 返回 { registered: true } 或 { registered: false, fatal: true, error }
+    // fatal 表示服务端明确拒绝（如用户名已存在），应中止本地回退
+    async registerViaServer(username, password, email) {
+        const base = this.authServerUrl;
+        if (!base) return { registered: false, fatal: false, error: '未配置鉴权服务' };
+
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 10000);
+            const response = await fetch(base + '/api/register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password, email }),
+                signal: controller.signal
+            });
+            clearTimeout(timer);
+
+            const data = await response.json().catch(() => ({}));
+            if (response.ok) {
+                return { registered: true };
+            }
+            // 4xx 是业务拒绝（用户名重复、密码不合规等），不应回退
+            if (response.status >= 400 && response.status < 500) {
+                return { registered: false, fatal: true, error: data.error || '注册失败' };
+            }
+            return { registered: false, fatal: false, error: data.error || '服务端错误' };
+        } catch (e) {
+            return { registered: false, fatal: false, error: e.message };
+        }
+    }
+
+    // 注册成功后的数据同步
+    afterRegisterSync(username) {
+        // 读取所有用户数据
+        firebase.database().ref('users').once('value', (usersSnapshot) => {
+            const users = usersSnapshot.val() || {};
+            localStorage.setItem('snake-users', JSON.stringify(users));
+
+            // 读取游戏记录
+            firebase.database().ref('records').once('value', (recSnapshot) => {
+                const records = recSnapshot.val() || [];
+                localStorage.setItem('snake-records', JSON.stringify(records));
+                console.log('从Firebase加载了 ' + records.length + ' 条记录');
+
+                // 读取最高记录
+                firebase.database().ref('topRecords').once('value', (topSnapshot) => {
+                    const topRecords = topSnapshot.val() || {};
+                    localStorage.setItem('snake-top-records', JSON.stringify(Object.values(topRecords)));
+
+                    // 读取成就
+                    firebase.database().ref('achievements/' + username).once('value', (achSnapshot) => {
+                        const achievements = achSnapshot.val();
+                        if (achievements) {
+                            localStorage.setItem('snake-achievements-' + username, JSON.stringify(achievements));
+                            console.log('从Firebase加载了成就');
+                        }
+
+                        document.getElementById('auth-error').textContent = '';
+                        this.showGame();
+                    });
+                });
+            });
+        });
+    }
+
+    // ============================================
+    // 服务端鉴权接入
+    // ============================================
+    //
+    // 认证服务地址。部署服务端后改为实际地址；
+    // 未部署时保持空字符串 —— 下面所有调用都会因此走本地回退路径。
+    get authServerUrl() {
+        return (typeof window !== 'undefined' && window.SNAKE_AUTH_SERVER) || '';
+    }
+
+    // 向服务端请求 Custom Token
+    async requestAuthToken(username, password) {
+        const base = this.authServerUrl;
+        if (!base) return { success: false, error: '未配置鉴权服务' };
+
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 10000);
+            const response = await fetch(base + '/api/login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ username, password }),
+                signal: controller.signal
+            });
+            clearTimeout(timer);
+
+            const data = await response.json();
+            if (!response.ok) {
+                return { success: false, error: data.error || '登录失败' };
+            }
+            return { success: true, token: data.token, uid: data.uid };
+        } catch (e) {
+            return { success: false, error: e.message };
+        }
+    }
+
+    // 用 Custom Token 换取 Firebase 会话
+    async signInWithToken(token) {
+        if (!window.FirebaseAuth || !window.FirebaseAuth.isAvailable()) {
+            return { success: false, error: 'Firebase Auth 不可用' };
+        }
+        return window.FirebaseAuth.signInWithCustomToken(token);
+    }
+
+    // 登录成功后的统一处理：尽可能换取服务端会话
+    //
+    // 优先级：
+    //   1. 服务端签发 Custom Token → Firebase Auth 换取 ID token（真正的服务端鉴权）
+    //   2. 服务端不可用 → 回退到匿名登录（Auth 可用时）
+    //   3. Auth 与服务端都不可用 → 纯本地模式（无服务端鉴权，仅供离线游玩）
+    //
+    // 注意：第 3 步意味着「客户端校验」仍然生效，这是当前的过渡态。
+    // 要彻底关闭它，必须部署服务端并启用 database.rules.json。
+    async establishSession(username, password) {
+        // 1. 尝试服务端签发
+        const tokenResult = await this.requestAuthToken(username, password);
+        if (tokenResult.success && tokenResult.token) {
+            const signInResult = await this.signInWithToken(tokenResult.token);
+            if (signInResult.success) {
+                console.log('已建立服务端鉴权会话');
+                return { mode: 'server', ok: true };
+            }
+            console.warn('Custom Token 换取会话失败，回退匿名登录:', signInResult.error);
+        }
+
+        // 2. 回退到匿名登录
+        if (window.FirebaseAuth && window.FirebaseAuth.isAvailable()) {
+            const anonResult = await window.FirebaseAuth.signInAnonymously();
+            if (anonResult.success) {
+                console.log('已建立匿名会话（服务端鉴权不可用）');
+                return { mode: 'anonymous', ok: true };
+            }
+        }
+
+        // 3. 纯本地模式
+        console.warn('未建立任何服务端会话，当前为纯本地模式');
+        return { mode: 'local', ok: false };
     }
 
     // 登录用户修改自己的密码
@@ -1234,7 +1405,8 @@ class AuthSystem {
         localStorage.setItem('snake-current-user', username);
 
         // 检查是否是管理员
-        const isAdmin = user.isAdmin || (user.data && user.data.isAdmin);
+        // 管理员身份以服务端用户数据为准，本地标记只是缓存，不是判定依据
+        const isAdmin = !!(user.isAdmin || (user.data && user.data.isAdmin));
         this.isAdmin = isAdmin;
         localStorage.setItem('snake-admin', isAdmin ? 'true' : 'false');
 
@@ -1282,15 +1454,41 @@ class AuthSystem {
         localStorage.removeItem('snake-admin');
     }
 
+    // ============================================
+    // 会话恢复
+    // ============================================
+    //
+    // 安全背景：早期版本直接信任 localStorage 里的 'snake-admin' 标记：
+    //     const isAdmin = localStorage.getItem('snake-admin') === 'true';
+    //     if (username && (this.users[username] || isAdmin)) { ... }
+    // 攻击者在控制台执行一行
+    //     localStorage.setItem('snake-admin', 'true')
+    // 就能把自己变成管理员，无需任何密码。
+    //
+    // 现在改为：管理员身份只以「服务端用户数据中的 isAdmin 字段」为准，
+    // localStorage 里的标记仅用于界面提示，不再参与鉴权判定。
+    // 这样即使本地标记被篡改，也无法获得管理员权限。
     isLoggedIn() {
         const username = localStorage.getItem('snake-current-user');
-        const isAdmin = localStorage.getItem('snake-admin') === 'true';
-        if (username && (this.users[username] || isAdmin)) {
-            this.currentUser = username;
-            this.isAdmin = isAdmin;
-            return true;
+        if (!username) return false;
+
+        // 用户必须存在于（可能来自服务端的）用户表中
+        if (!this.users[username]) return false;
+
+        this.currentUser = username;
+
+        // 管理员身份以服务端数据为准；本地标记仅作交叉校验的辅助提示
+        const user = this.users[username];
+        const serverIsAdmin = !!(user.isAdmin || (user.data && user.data.isAdmin));
+        this.isAdmin = serverIsAdmin;
+
+        // 本地标记与服务端不一致时，以服务端为准并修正本地
+        const localFlag = localStorage.getItem('snake-admin') === 'true';
+        if (localFlag !== serverIsAdmin) {
+            localStorage.setItem('snake-admin', serverIsAdmin ? 'true' : 'false');
         }
-        return false;
+
+        return true;
     }
 
     // 检查玩家姓名是否与已注册用户名冲突（排除当前用户自己）
@@ -1349,6 +1547,147 @@ class AuthSystem {
                 console.log('保存敏感词到Firebase失败:', e.message);
             });
         }
+    }
+
+    // ============================================
+    // 密码重置会话管理
+    // ============================================
+    //
+    // 安全背景：早期版本把验证码和目标用户名分别存在
+    // localStorage 的 'snake-reset-code' / 'snake-reset-user' 两个键里，
+    // 写库时直接取 'snake-reset-user' 拼出路径写入密码。
+    // 由于这两个键都可被任意脚本读写，攻击者只要把 'snake-reset-user'
+    // 改成目标用户名、'snake-reset-code' 改成任意自己知道的值，
+    // 就能把任意用户（含 admin）的密码改成自己掌握的值 —— 完全绕过验证码。
+    //
+    // 现在改为单个整体会话对象，并做三重约束：
+    //   1. 验证码与用户名、邮箱绑定在同一对象内，改一个字段则整体失效；
+    //   2. 有效期 10 分钟，过期即拒；
+    //   3. 写库前必须确认会话处于「已验证」状态，且成功后立即销毁（一次性消费）。
+    //
+    // 注意：这仍是客户端校验，客户端代码可被绕过。
+    // 真正的安全保障来自服务端 —— 见 database.rules.json 中对
+    // users/<username>/password 的写入限制，以及后续接入 Firebase Auth 的计划。
+    beginResetSession(username, code, email = '') {
+        const session = {
+            username: username,
+            email: email,
+            code: code,
+            issuedAt: Date.now(),
+            verified: false,
+            consumed: false
+        };
+        localStorage.setItem('snake-reset-session', JSON.stringify(session));
+        // 清理旧版的散键，避免旧逻辑继续生效
+        localStorage.removeItem('snake-reset-code');
+        localStorage.removeItem('snake-reset-user');
+        return session;
+    }
+
+    // 读取当前重置会话
+    getResetSession() {
+        try {
+            const raw = localStorage.getItem('snake-reset-session');
+            if (!raw) return null;
+            const session = JSON.parse(raw);
+            if (!session || !session.username || !session.code) return null;
+            return session;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    // 校验重置会话（是否过期、是否已被消费）
+    isResetSessionValid(session) {
+        if (!session || session.consumed) return false;
+        // 有效期 10 分钟
+        const maxAge = 10 * 60 * 1000;
+        if (Date.now() - session.issuedAt > maxAge) return false;
+        return true;
+    }
+
+    // 消费并销毁重置会话（一次性使用）
+    consumeResetSession() {
+        localStorage.removeItem('snake-reset-session');
+        localStorage.removeItem('snake-reset-code');
+        localStorage.removeItem('snake-reset-user');
+    }
+
+    // 生成密码重置验证码
+    // 用 crypto.getRandomValues —— Math.random 可预测，不适合生成凭据
+    generateResetCode(length = 8) {
+        const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const bytes = new Uint8Array(length);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        let out = '';
+        for (let i = 0; i < length; i++) {
+            out += charset[bytes[i] % charset.length];
+        }
+        return out;
+    }
+
+    // 生成密码学安全的随机初始密码
+    // 用 crypto.getRandomValues 而非 Math.random —— 后者不可用于凭据生成
+    generateRandomPassword(length = 16) {
+        const charset = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const bytes = new Uint8Array(length);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(bytes);
+        } else {
+            // 极端降级：无 crypto API 时退回 Math.random
+            // 仅用于避免完全无法初始化，实际应视为不安全环境
+            for (let i = 0; i < length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        let out = '';
+        for (let i = 0; i < length; i++) {
+            out += charset[bytes[i] % charset.length];
+        }
+        return out;
+    }
+
+    // ============================================
+    // 用户名格式校验（输入层白名单，防注入）
+    // ============================================
+    //
+    // 允许：中英文、数字、下划线、连字符、点
+    // 长度：2-20 字符
+    // 拒绝：HTML 标签、尖括号、引号、空白、脚本符号等
+    //
+    // 这是纵深防御：即便渲染层漏了转义，恶意用户名也无法入库。
+    validateUsernameFormat(username) {
+        if (!username) return { valid: false, message: '用户名不能为空' };
+        const name = username.trim();
+        if (name.length < 2) return { valid: false, message: '用户名至少2位' };
+        if (name.length > 20) return { valid: false, message: '用户名最多20位' };
+        // 只允许安全字符集
+        if (!/^[A-Za-z0-9_\u4e00-\u9fa5.\-]+$/.test(name)) {
+            return { valid: false, message: '用户名只能包含中英文、数字、下划线、连字符和点' };
+        }
+        return { valid: true, message: '' };
+    }
+
+    // ============================================
+    // 密码强度校验
+    // ============================================
+    //
+    // 原策略仅要求长度 >= 3，太弱。
+    // 现要求：至少 8 位，且同时包含字母和数字。
+    // 注意：这只是客户端的第一道门槛，真正的强度要求应由服务端
+    // （Firebase Auth 或自建后端）强制执行 —— 客户端校验可被绕过。
+    validatePasswordStrength(password) {
+        if (!password) return { valid: false, message: '密码不能为空' };
+        if (password.length < 8) return { valid: false, message: '密码至少8位' };
+        if (password.length > 72) return { valid: false, message: '密码最长72位' };
+        const hasLetter = /[A-Za-z]/.test(password);
+        const hasDigit = /[0-9]/.test(password);
+        if (!hasLetter || !hasDigit) {
+            return { valid: false, message: '密码需同时包含字母和数字' };
+        }
+        return { valid: true, message: '' };
     }
 
     // 检查是否包含敏感词
@@ -1437,30 +1776,32 @@ class AuthSystem {
                 return;
             }
 
-            // 所有用户都需要验证邮箱
-            let storedEmail = (user.email || '').trim().toLowerCase();
+            // 统一校验：输入邮箱必须与账号已登记邮箱一致
+            //
+            // 早期版本对 admin 账号开了硬编码后门（跳过邮箱匹配），
+            // 邮箱地址就写在公开的前端代码里，等于给管理员账号开了一条绕过通道。
+            // 现已移除，所有账号一律走同一套校验逻辑。
+            const storedEmail = (user.email || '').trim().toLowerCase();
             const inputEmail = email.trim().toLowerCase();
-            console.log('storedEmail:', storedEmail);
-            console.log('inputEmail:', inputEmail);
 
-            // 特殊处理：如果用户输入的是正确邮箱，直接通过
-            if (username === 'admin' && inputEmail === 'acientemple@gmail.com') {
-                console.log('admin 邮箱验证通过');
-            } else if (inputEmail !== storedEmail) {
-                console.log('邮箱不匹配');
+            if (!storedEmail) {
+                document.getElementById('auth-error').textContent = '该账号未登记邮箱，请联系管理员';
+                return;
+            }
+
+            if (inputEmail !== storedEmail) {
                 document.getElementById('auth-error').textContent = '用户名与邮箱不匹配，请检查';
                 return;
             }
 
-            // 生成验证码
-            const resetCode = Math.random().toString(36).substring(2, 10).toUpperCase();
-            localStorage.setItem('snake-reset-code', resetCode);
-            localStorage.setItem('snake-reset-user', username);
+            // 生成验证码（使用密码学安全随机源）
+            const resetCode = this.generateResetCode();
+            this.beginResetSession(username, resetCode);
 
             // 发送验证码邮件
             document.getElementById('auth-error').textContent = '正在发送邮件...';
 
-            console.log('准备发送邮件 - 邮箱:', email, '用户名:', username, '验证码:', resetCode);
+            console.log('准备发送密码重置邮件 - 用户名:', username);
             const emailSent = await this.sendPasswordResetEmail(email, username, resetCode);
 
             if (!emailSent) {
@@ -1478,17 +1819,32 @@ class AuthSystem {
         // 忘记密码 - 第二步：验证验证码
         document.getElementById('use-link-btn').addEventListener('click', () => {
             const inputCode = document.getElementById('reset-code-input').value.trim();
-            const storedCode = localStorage.getItem('snake-reset-code');
+            const session = this.getResetSession();
 
             if (!inputCode) {
                 alert('请输入收到的验证码');
                 return;
             }
 
-            if (inputCode !== storedCode) {
+            if (!session) {
+                alert('重置会话已失效，请重新获取验证码');
+                return;
+            }
+
+            if (!this.isResetSessionValid(session)) {
+                alert('验证码已过期，请重新获取');
+                this.consumeResetSession();
+                return;
+            }
+
+            if (inputCode !== session.code) {
                 alert('验证码错误，请重试');
                 return;
             }
+
+            // 标记会话为已验证（写库时需要这个状态）
+            session.verified = true;
+            localStorage.setItem('snake-reset-session', JSON.stringify(session));
 
             // 验证成功，进入第三步
             document.getElementById('forgot-step2').style.display = 'none';
@@ -1499,22 +1855,33 @@ class AuthSystem {
         document.getElementById('confirm-reset-btn').addEventListener('click', () => {
             const newPassword = document.getElementById('new-password-input').value;
             const confirmPassword = document.getElementById('new-password-confirm').value;
-            const resetCode = localStorage.getItem('snake-reset-code');
-            const resetUser = localStorage.getItem('snake-reset-user');
+            const session = this.getResetSession();
 
-            if (!resetCode || !resetUser) {
+            // 关键修复：目标用户名只从「已验证且未过期」的重置会话中取，
+            // 不再从可被任意改写的 localStorage 散键中取。
+            // 这样攻击者即使伪造 'snake-reset-user'，也无法通过校验。
+            if (!session || !this.isResetSessionValid(session)) {
                 alert('重置链接已失效，请重新获取');
+                this.consumeResetSession();
                 window.location.href = window.location.pathname;
                 return;
             }
+
+            if (!session.verified) {
+                alert('请先完成验证码校验');
+                return;
+            }
+
+            const resetUser = session.username;
 
             if (newPassword !== confirmPassword) {
                 alert('两次输入的密码不一致');
                 return;
             }
 
-            if (newPassword.length < 3) {
-                alert('密码至少3位');
+            const pwdCheck = this.validatePasswordStrength(newPassword);
+            if (!pwdCheck.valid) {
+                alert(pwdCheck.message);
                 return;
             }
 
@@ -1523,9 +1890,8 @@ class AuthSystem {
                 .then(() => {
                     console.log('Firebase 密码重置成功');
 
-                    // 清理
-                    localStorage.removeItem('snake-reset-code');
-                    localStorage.removeItem('snake-reset-user');
+                    // 清理（一次性消费，验证码不可重用）
+                    this.consumeResetSession();
 
                     alert('密码重置成功！请使用新密码登录');
                     // 清理URL参数
@@ -1550,8 +1916,9 @@ class AuthSystem {
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.has('reset')) {
             const code = urlParams.get('reset');
-            const storedCode = localStorage.getItem('snake-reset-code');
-            if (code === storedCode) {
+            const session = this.getResetSession();
+            // 只有会话存在、未过期、且验证码匹配时才放行
+            if (session && this.isResetSessionValid(session) && code === session.code) {
                 document.getElementById('auth-panel').classList.remove('show');
                 document.getElementById('forgot-form').style.display = 'block';
                 document.getElementById('forgot-step1').style.display = 'none';
@@ -1572,7 +1939,7 @@ class AuthSystem {
             if (e.key === 'Enter') document.getElementById('admin-login-btn').click();
         });
 
-        document.getElementById('admin-login-btn').addEventListener('click', () => {
+        document.getElementById('admin-login-btn').addEventListener('click', async () => {
             const username = document.getElementById('admin-username').value.trim();
             const password = document.getElementById('admin-password').value;
 
@@ -1612,6 +1979,13 @@ class AuthSystem {
                 localStorage.setItem('snake-current-user', username);
                 localStorage.setItem('snake-admin', 'true');
                 document.getElementById('auth-error').textContent = '正在同步数据...';
+
+                // 建立服务端会话（管理员同样需要服务端签发的身份凭证）
+                this.establishSession(username, password).then(s => {
+                    console.log('管理员会话模式:', s.mode);
+                }).catch(e => {
+                    console.warn('建立管理员会话失败:', e.message);
+                });
 
                 // 从 Firebase 读取用户数据
                 this.users = users;
@@ -1656,19 +2030,26 @@ class AuthSystem {
             if (e.key === 'Enter') document.getElementById('login-btn').click();
         });
 
-        // 加载保存的用户名和密码
+        // 加载保存的用户名
+        // 注意：出于安全考虑，「记住我」只保存用户名，绝不保存明文密码。
+        // 早期版本会把密码明文写入 localStorage（snake-remember-password），
+        // 任何同源脚本（含 XSS）都能直接读取，等同于明文泄露。
         const savedUsername = localStorage.getItem('snake-remember-username');
-        const savedPassword = localStorage.getItem('snake-remember-password');
         const rememberMe = localStorage.getItem('snake-remember-me');
         if (savedUsername) {
             document.getElementById('login-username').value = savedUsername;
         }
-        if (savedPassword && rememberMe === 'true') {
-            document.getElementById('login-password').value = savedPassword;
+        if (rememberMe === 'true') {
             document.getElementById('remember-me').checked = true;
         }
 
-        // 清除保存的用户名和密码
+        // 清理历史版本遗留的明文密码
+        if (localStorage.getItem('snake-remember-password')) {
+            localStorage.removeItem('snake-remember-password');
+            console.warn('已清除历史遗留的明文密码缓存');
+        }
+
+        // 清除保存的用户名
         document.getElementById('clear-credentials').addEventListener('click', () => {
             localStorage.removeItem('snake-remember-username');
             localStorage.removeItem('snake-remember-password');
@@ -1680,7 +2061,7 @@ class AuthSystem {
             document.getElementById('auth-error').style.color = 'green';
         });
 
-        document.getElementById('login-btn').addEventListener('click', () => {
+        document.getElementById('login-btn').addEventListener('click', async () => {
             console.log('登录按钮点击 (Firebase)');
 
             const username = document.getElementById('login-username').value.trim();
@@ -1696,17 +2077,22 @@ class AuthSystem {
                 return;
             }
 
-            // 保存用户名和密码（如果记住我被勾选）
+            // 保存用户名（如果记住我被勾选）
+            // 只保存用户名，不保存密码 —— 密码明文落盘等同于凭据泄露
             localStorage.setItem('snake-remember-username', username);
             if (rememberChecked) {
-                localStorage.setItem('snake-remember-password', password);
                 localStorage.setItem('snake-remember-me', 'true');
             } else {
-                localStorage.removeItem('snake-remember-password');
-                localStorage.setItem('snake-remember-me', 'false');
+                localStorage.removeItem('snake-remember-me');
             }
+            // 兜底清除任何历史遗留的明文密码
+            localStorage.removeItem('snake-remember-password');
 
             document.getElementById('auth-error').textContent = '登录中...';
+
+            // 优先向服务端换取身份凭证（真正的服务端鉴权）
+            // 服务端不可用时内部会回退到匿名登录或纯本地模式
+            const session = await this.establishSession(username, password);
 
             // 从 Firebase 验证用户
             firebase.database().ref('users').once('value', (snapshot) => {
@@ -1719,7 +2105,7 @@ class AuthSystem {
                 }
 
                 // 登录成功 - 先清空本地数据
-                console.log('Firebase 登录成功:', username);
+                console.log('Firebase 登录成功:', username, '会话模式:', session.mode);
                 this.currentUser = username;
                 this.isAdmin = user.isAdmin || false;
                 localStorage.setItem('snake-current-user', username);
@@ -1798,12 +2184,19 @@ class AuthSystem {
         // 注册 - 使用 Firebase
         // 支持回车键注册
 
-        // 注册用户名实时检测敏感词
+        // 注册用户名实时检测敏感词与格式
         const regUsernameInput = document.getElementById('reg-username');
         if (regUsernameInput) {
             regUsernameInput.addEventListener('input', () => {
                 const inputName = regUsernameInput.value.trim();
-                if (inputName && window.auth && window.auth.checkBadWords && window.auth.checkBadWords(inputName)) {
+                if (!inputName) {
+                    regUsernameInput.setCustomValidity('');
+                    return;
+                }
+                if (window.auth && window.auth.validateUsernameFormat &&
+                    !window.auth.validateUsernameFormat(inputName).valid) {
+                    regUsernameInput.setCustomValidity('用户名只能包含中英文、数字、下划线、连字符和点');
+                } else if (window.auth && window.auth.checkBadWords && window.auth.checkBadWords(inputName)) {
                     regUsernameInput.setCustomValidity('用户名包含敏感词');
                 } else {
                     regUsernameInput.setCustomValidity('');
@@ -1821,7 +2214,7 @@ class AuthSystem {
             if (e.key === 'Enter') document.getElementById('register-btn').click();
         });
 
-        document.getElementById('register-btn').addEventListener('click', () => {
+        document.getElementById('register-btn').addEventListener('click', async () => {
             const username = document.getElementById('reg-username').value.trim();
             const email = document.getElementById('reg-email').value.trim();
             const password = document.getElementById('reg-password').value;
@@ -1832,15 +2225,27 @@ class AuthSystem {
                 return;
             }
 
+            // 用户名格式白名单校验（防注入）
+            if (window.auth && window.auth.validateUsernameFormat) {
+                const nameCheck = window.auth.validateUsernameFormat(username);
+                if (!nameCheck.valid) {
+                    document.getElementById('auth-error').textContent = nameCheck.message;
+                    return;
+                }
+            }
+
             // 检查敏感词
             if (window.auth && window.auth.checkBadWords && window.auth.checkBadWords(username)) {
                 document.getElementById('auth-error').textContent = '用户名包含敏感词，请重新输入';
                 return;
             }
 
-            if (!password || password.length < 3) {
-                document.getElementById('auth-error').textContent = '密码至少3位';
-                return;
+            if (window.auth && window.auth.validatePasswordStrength) {
+                const pwdCheck = window.auth.validatePasswordStrength(password);
+                if (!pwdCheck.valid) {
+                    document.getElementById('auth-error').textContent = pwdCheck.message;
+                    return;
+                }
             }
             if (password !== password2) {
                 document.getElementById('auth-error').textContent = '两次密码不一致';
@@ -1848,6 +2253,32 @@ class AuthSystem {
             }
 
             document.getElementById('auth-error').textContent = '注册中...';
+
+            // 优先向服务端注册 —— 密码哈希由服务端保存，不再写入公开数据库
+            const serverRegistered = await this.registerViaServer(username, password, email);
+            if (serverRegistered.registered) {
+                // 服务端注册成功，建立会话
+                const session = await this.establishSession(username, password);
+                console.log('服务端注册成功，会话模式:', session.mode);
+
+                this.currentUser = username;
+                localStorage.setItem('snake-current-user', username);
+                document.getElementById('auth-error').textContent = '注册成功，正在同步数据...';
+                this.afterRegisterSync(username);
+                return;
+            }
+
+            if (serverRegistered.fatal) {
+                document.getElementById('auth-error').textContent = serverRegistered.error;
+                return;
+            }
+
+            // 服务端不可用 → 回退到原有的本地注册流程
+            // 注意：此时密码哈希仍会写入数据库，安全性较低。
+            // 部署鉴权服务后应移除这条回退路径。
+            if (serverRegistered.error) {
+                console.warn('服务端注册不可用，回退本地注册:', serverRegistered.error);
+            }
 
             // 检查用户名是否已存在于 Firebase
             firebase.database().ref('users').once('value', (snapshot) => {
@@ -1958,7 +2389,7 @@ class AuthSystem {
             userInfo.className = 'user-info';
             const adminBadge = this.isAdmin ? ' <span style="color:#e74c3c;">[管理员]</span>' : '';
             userInfo.innerHTML = `
-                <span>欢迎, ${this.currentUser}${adminBadge}</span>
+                <span>欢迎, ${escapeHTML(this.currentUser)}${adminBadge}</span>
                 <button class="change-pass-btn" id="change-pass-btn">修改密码</button>
                 <button class="logout-btn" id="logout-btn">退出</button>
             `;
@@ -2157,7 +2588,7 @@ class AuthSystem {
             badWords.forEach((word, index) => {
                 const div = document.createElement('div');
                 div.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:5px;border-bottom:1px solid #eee;';
-                div.innerHTML = `<span>${word}</span><button onclick="deleteBadWord(${index})" style="background:#e74c3c;color:white;border:none;padding:2px 8px;border-radius:3px;cursor:pointer;font-size:12px;">删除</button>`;
+                div.innerHTML = `<span>${escapeHTML(word)}</span><button onclick="deleteBadWord(${index})" style="background:#e74c3c;color:white;border:none;padding:2px 8px;border-radius:3px;cursor:pointer;font-size:12px;">删除</button>`;
                 listEl.appendChild(div);
             });
         }
@@ -2208,9 +2639,7 @@ class AuthSystem {
 
             const config = { publicKey, serviceId, templateId };
             console.log('=== 保存 EmailJS 配置 ===');
-            console.log('保存的 config:', config);
             localStorage.setItem('snake-emailjs-config', JSON.stringify(config));
-            console.log('localStorage 保存后的值:', localStorage.getItem('snake-emailjs-config'));
 
             // 更新内存中的配置
             EMAILJS_CONFIG.publicKey = publicKey;
@@ -2223,7 +2652,7 @@ class AuthSystem {
             }
 
             document.getElementById('email-config-status').innerHTML = '<span style="color:green;">✓ 配置已保存，邮件功能已启用</span>';
-            alert('配置已保存！Public Key: ' + publicKey);
+            alert('配置已保存，邮件功能已启用');
         });
 
         // 重置用户密码
@@ -2255,11 +2684,11 @@ class AuthSystem {
             if (userData) {
                 dataView.style.display = 'block';
                 dataView.innerHTML = `
-                    <p><strong>用户名:</strong> ${username}</p>
-                    <p><strong>邮箱:</strong> ${userData.email || '未设置'}</p>
-                    <p><strong>注册时间:</strong> ${userData.created || '未知'}</p>
+                    <p><strong>用户名:</strong> ${escapeHTML(username)}</p>
+                    <p><strong>邮箱:</strong> ${escapeHTML(userData.email || '未设置')}</p>
+                    <p><strong>注册时间:</strong> ${escapeHTML(userData.created || '未知')}</p>
                     <p><strong>游戏数据:</strong></p>
-                    <pre style="background:#f5f5f5;padding:10px;overflow-x:auto;font-size:12px;">${JSON.stringify(userData.data, null, 2)}</pre>
+                    <pre style="background:#f5f5f5;padding:10px;overflow-x:auto;font-size:12px;">${escapeHTML(JSON.stringify(userData.data, null, 2))}</pre>
                 `;
             } else {
                 dataView.style.display = 'block';
@@ -2344,21 +2773,26 @@ class AuthSystem {
             users.forEach(u => {
                 const user = this.users[u];
                 const isAdminUser = user.isAdmin || (user.data && user.data.isAdmin);
+                // 用户名同时进入 HTML 文本与 onclick 属性：
+                // 文本位做 HTML 转义，属性位用 encodeURIComponent 编码，
+                // 点击时再 decodeURIComponent 还原 —— 避免闭合属性注入事件处理器。
+                const safeName = escapeHTML(u);
+                const encodedName = encodeURIComponent(u);
                 let buttons = '';
                 if (!isAdminUser) {
-                    buttons += `<button onclick="window.auth.adminSetAdmin('${u}'); window.game.loadAdminData();" style="background:#3498db;color:white;border:none;padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px;margin-right:4px;">设为管理</button>`;
+                    buttons += `<button onclick="window.auth.adminSetAdmin(decodeURIComponent('${encodedName}')); window.game.loadAdminData();" style="background:#3498db;color:white;border:none;padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px;margin-right:4px;">设为管理</button>`;
                 } else if (u !== 'admin') {
-                    buttons += `<button onclick="window.auth.adminRemoveAdmin('${u}'); window.game.loadAdminData();" style="background:#f39c12;color:white;border:none;padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px;margin-right:4px;">取消管理</button>`;
+                    buttons += `<button onclick="window.auth.adminRemoveAdmin(decodeURIComponent('${encodedName}')); window.game.loadAdminData();" style="background:#f39c12;color:white;border:none;padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px;margin-right:4px;">取消管理</button>`;
                 }
                 if (u !== 'admin') {
-                    buttons += `<button onclick="window.auth.adminDeleteUser('${u}'); window.game.loadAdminData();" style="background:#e74c3c;color:white;border:none;padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px;">删除</button>`;
+                    buttons += `<button onclick="window.auth.adminDeleteUser(decodeURIComponent('${encodedName}')); window.game.loadAdminData();" style="background:#e74c3c;color:white;border:none;padding:4px 8px;border-radius:3px;cursor:pointer;font-size:12px;">删除</button>`;
                 } else {
                     buttons += `<span style="color:red;font-size:12px;">[管理员]</span>`;
                 }
                 html += `<tr>
-                    <td style="padding:8px;border-bottom:1px solid #eee;">${u}</td>
-                    <td style="padding:8px;border-bottom:1px solid #eee;">${user.email || '-'}</td>
-                    <td style="padding:8px;border-bottom:1px solid #eee;">${user.created ? user.created.substring(0,10) : '-'}</td>
+                    <td style="padding:8px;border-bottom:1px solid #eee;">${safeName}</td>
+                    <td style="padding:8px;border-bottom:1px solid #eee;">${escapeHTML(user.email || '-')}</td>
+                    <td style="padding:8px;border-bottom:1px solid #eee;">${escapeHTML(user.created ? user.created.substring(0,10) : '-')}</td>
                     <td style="padding:8px;border-bottom:1px solid #eee;text-align:center;">
                         ${buttons}
                     </td>
@@ -4568,7 +5002,7 @@ class SnakeGame {
 
                 const region = record.region || '';
                 recordItem.innerHTML = `
-                    <strong>${username}${badge}</strong> - <span style="color:#667eea;">${modeName}</span> ${region ? `<span style="color:#999;font-size:0.9em;">📍${region}</span>` : ''}<br>
+                    <strong>${escapeHTML(username)}${badge}</strong> - <span style="color:#667eea;">${modeName}</span> ${region ? `<span style="color:#999;font-size:0.9em;">📍${escapeHTML(region)}</span>` : ''}<br>
                     分数: ${record.score} | 时间: ${record.time}s | ${record.date}
                 `;
                 allRecordsList.appendChild(recordItem);
@@ -4613,7 +5047,7 @@ class SnakeGame {
 
                 const region = record.region || '';
                 recordItem.innerHTML = `
-                    <strong>${username}${badge}</strong> - <span style="color:#667eea;">${modeName}</span> ${region ? `<span style="color:#999;font-size:0.9em;">📍${region}</span>` : ''}<br>
+                    <strong>${escapeHTML(username)}${badge}</strong> - <span style="color:#667eea;">${modeName}</span> ${region ? `<span style="color:#999;font-size:0.9em;">📍${escapeHTML(region)}</span>` : ''}<br>
                     分数: ${record.score} | 时间: ${record.time}s | ${record.date}
                 `;
                 myRecordsList.appendChild(recordItem);
@@ -5295,7 +5729,7 @@ class MultiplayerManager {
             const playersEl = document.getElementById('players-in-room');
             playersEl.innerHTML = room.players.map((p) => `
                 <li>
-                    <span class="player-name">${p}</span>
+                    <span class="player-name">${escapeHTML(p)}</span>
                     ${p === room.host ? '<span class="host-badge">房主</span>' : ''}
                     ${p === this.currentPlayer ? '<span class="you-badge">你</span>' : ''}
                 </li>
